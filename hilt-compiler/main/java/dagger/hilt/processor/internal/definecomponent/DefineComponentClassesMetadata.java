@@ -16,14 +16,15 @@
 
 package dagger.hilt.processor.internal.definecomponent;
 
-import static androidx.room.compiler.processing.compat.XConverters.getProcessingEnv;
+import static androidx.room3.compiler.processing.compat.XConverters.getProcessingEnv;
 import static dagger.internal.codegen.extension.DaggerStreams.toImmutableSet;
 
-import androidx.room.compiler.processing.XAnnotation;
-import androidx.room.compiler.processing.XProcessingEnv;
-import androidx.room.compiler.processing.XTypeElement;
+import androidx.room3.compiler.processing.XAnnotation;
+import androidx.room3.compiler.processing.XProcessingEnv;
+import androidx.room3.compiler.processing.XTypeElement;
 import com.google.auto.value.AutoValue;
 import com.google.common.collect.ImmutableSet;
+import com.squareup.javapoet.ClassName;
 import dagger.hilt.processor.internal.AggregatedElements;
 import dagger.hilt.processor.internal.ClassNames;
 import dagger.hilt.processor.internal.ProcessorErrors;
@@ -36,8 +37,8 @@ import dagger.hilt.processor.internal.root.ir.DefineComponentClassesIr;
 @AutoValue
 public abstract class DefineComponentClassesMetadata {
 
-  /** Returns the aggregating element */
-  public abstract XTypeElement aggregatingElement();
+  /** Returns the name of the aggregating element. */
+  public abstract ClassName name();
 
   /**
    * Returns the element annotated with {@code dagger.hilt.internal.definecomponent.DefineComponent}
@@ -55,20 +56,15 @@ public abstract class DefineComponentClassesMetadata {
 
   /** Returns metadata for all aggregated elements in the aggregating package. */
   public static ImmutableSet<DefineComponentClassesMetadata> from(XProcessingEnv env) {
-    return from(
-        AggregatedElements.from(
-            ClassNames.DEFINE_COMPONENT_CLASSES_PACKAGE, ClassNames.DEFINE_COMPONENT_CLASSES, env));
-  }
-
-  /** Returns metadata for each aggregated element. */
-  public static ImmutableSet<DefineComponentClassesMetadata> from(
-      ImmutableSet<XTypeElement> aggregatedElements) {
-    return aggregatedElements.stream()
-        .map(aggregatedElement -> create(aggregatedElement))
+    return AggregatedElements.from(
+            ClassNames.DEFINE_COMPONENT_CLASSES_PACKAGE, ClassNames.DEFINE_COMPONENT_CLASSES, env)
+        .stream()
+        .map(DefineComponentClassesMetadata::from)
         .collect(toImmutableSet());
   }
 
-  private static DefineComponentClassesMetadata create(XTypeElement element) {
+  /** Returns metadata for the given aggregated element. */
+  public static DefineComponentClassesMetadata from(XTypeElement element) {
     XAnnotation annotation = element.getAnnotation(ClassNames.DEFINE_COMPONENT_CLASSES);
 
     String componentName = annotation.getAsString("component");
@@ -96,12 +92,11 @@ public abstract class DefineComponentClassesMetadata {
         isComponent ? "component" : "builder",
         componentOrBuilderName);
     return new AutoValue_DefineComponentClassesMetadata(
-        element, componentOrBuilderElement, isComponent);
+        element.getClassName(), componentOrBuilderElement, isComponent);
   }
 
   public static DefineComponentClassesIr toIr(DefineComponentClassesMetadata metadata) {
     return new DefineComponentClassesIr(
-        metadata.aggregatingElement().getClassName(),
-        metadata.element().getClassName().canonicalName());
+        metadata.name(), metadata.element().getClassName().canonicalName());
   }
 }

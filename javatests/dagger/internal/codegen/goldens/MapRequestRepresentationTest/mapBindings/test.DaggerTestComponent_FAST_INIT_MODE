@@ -3,6 +3,7 @@ package test;
 import dagger.internal.DaggerGenerated;
 import dagger.internal.MapBuilder;
 import dagger.internal.Provider;
+import dagger.internal.SwitchingProvider;
 import java.util.Collections;
 import java.util.Map;
 import javax.annotation.processing.Generated;
@@ -38,12 +39,12 @@ final class DaggerTestComponent {
     }
 
     public TestComponent build() {
-      return new TestComponentImpl();
+      return new ComponentImpl();
     }
   }
 
-  private static final class TestComponentImpl implements TestComponent {
-    private final TestComponentImpl testComponentImpl = this;
+  private static final class ComponentImpl implements TestComponent {
+    private final ComponentImpl componentImpl = this;
 
     Provider<Integer> provideIntProvider;
 
@@ -53,18 +54,34 @@ final class DaggerTestComponent {
 
     Provider<Long> provideLong2Provider;
 
-    TestComponentImpl() {
+    ComponentImpl() {
 
       initialize();
 
     }
 
+    Map mapOfLongAndLongBuilder() {
+      MapBuilder mapBuilder = MapBuilder.<Long, Long>newMapBuilder(3);
+      mapBuilder.put(0L, provideLong0Provider.get());
+      mapBuilder.put(1L, provideLong1Provider.get());
+      mapBuilder.put(2L, provideLong2Provider.get());
+      return mapBuilder.build();
+    }
+
+    Map mapOfLongAndProviderOfLongBuilder() {
+      MapBuilder mapBuilder = MapBuilder.<Long, javax.inject.Provider<Long>>newMapBuilder(3);
+      mapBuilder.put(0L, provideLong0Provider);
+      mapBuilder.put(1L, provideLong1Provider);
+      mapBuilder.put(2L, provideLong2Provider);
+      return mapBuilder.build();
+    }
+
     @SuppressWarnings("unchecked")
     private void initialize() {
-      this.provideIntProvider = new SwitchingProvider<>(testComponentImpl, 0);
-      this.provideLong0Provider = new SwitchingProvider<>(testComponentImpl, 1);
-      this.provideLong1Provider = new SwitchingProvider<>(testComponentImpl, 2);
-      this.provideLong2Provider = new SwitchingProvider<>(testComponentImpl, 3);
+      this.provideIntProvider = new SwitchingProviderImpl<>(componentImpl, 0);
+      this.provideLong0Provider = new SwitchingProviderImpl<>(componentImpl, 1);
+      this.provideLong1Provider = new SwitchingProviderImpl<>(componentImpl, 2);
+      this.provideLong2Provider = new SwitchingProviderImpl<>(componentImpl, 3);
     }
 
     @Override
@@ -89,27 +106,32 @@ final class DaggerTestComponent {
 
     @Override
     public Map<Long, Long> longs() {
-      return MapBuilder.<Long, Long>newMapBuilder(3).put(0L, provideLong0Provider.get()).put(1L, provideLong1Provider.get()).put(2L, provideLong2Provider.get()).build();
+      return mapOfLongAndLongBuilder();
     }
 
     @Override
     public Map<Long, javax.inject.Provider<Long>> providerLongs() {
-      return MapBuilder.<Long, javax.inject.Provider<Long>>newMapBuilder(3).put(0L, provideLong0Provider).put(1L, provideLong1Provider).put(2L, provideLong2Provider).build();
+      return mapOfLongAndProviderOfLongBuilder();
     }
 
-    private static final class SwitchingProvider<T> implements Provider<T> {
-      private final TestComponentImpl testComponentImpl;
+    private static final class SwitchingProviderImpl<T> implements SwitchingProvider<T>, Provider<T> {
+      private final ComponentImpl componentImpl;
 
       private final int id;
 
-      SwitchingProvider(TestComponentImpl testComponentImpl, int id) {
-        this.testComponentImpl = testComponentImpl;
+      SwitchingProviderImpl(ComponentImpl componentImpl, int id) {
+        this.componentImpl = componentImpl;
         this.id = id;
       }
 
       @Override
-      @SuppressWarnings("unchecked")
       public T get() {
+        return get(id);
+      }
+
+      @Override
+      @SuppressWarnings("unchecked")
+      public T get(int id) {
         switch (id) {
           case 0: // java.util.Map<java.lang.Integer,java.lang.Integer> test.MapModule#provideInt
           return (T) (Integer) (MapModule.provideInt());

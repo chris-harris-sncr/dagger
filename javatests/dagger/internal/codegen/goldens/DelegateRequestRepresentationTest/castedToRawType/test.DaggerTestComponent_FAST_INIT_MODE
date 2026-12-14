@@ -2,6 +2,7 @@ package test;
 
 import dagger.internal.DaggerGenerated;
 import dagger.internal.Provider;
+import dagger.internal.SwitchingProvider;
 import javax.annotation.processing.Generated;
 
 @DaggerGenerated
@@ -35,16 +36,16 @@ final class DaggerTestComponent {
     }
 
     public TestComponent build() {
-      return new TestComponentImpl();
+      return new ComponentImpl();
     }
   }
 
-  private static final class TestComponentImpl implements TestComponent {
-    private final TestComponentImpl testComponentImpl = this;
+  private static final class ComponentImpl implements TestComponent {
+    private final ComponentImpl componentImpl = this;
 
     Provider<String> provideStringProvider;
 
-    TestComponentImpl() {
+    ComponentImpl() {
 
       initialize();
 
@@ -52,7 +53,7 @@ final class DaggerTestComponent {
 
     @SuppressWarnings("unchecked")
     private void initialize() {
-      this.provideStringProvider = new SwitchingProvider<>(testComponentImpl, 0);
+      this.provideStringProvider = new SwitchingProviderImpl<>(componentImpl, 0);
     }
 
     @Override
@@ -70,19 +71,24 @@ final class DaggerTestComponent {
       return provideStringProvider;
     }
 
-    private static final class SwitchingProvider<T> implements Provider<T> {
-      private final TestComponentImpl testComponentImpl;
+    private static final class SwitchingProviderImpl<T> implements SwitchingProvider<T>, Provider<T> {
+      private final ComponentImpl componentImpl;
 
       private final int id;
 
-      SwitchingProvider(TestComponentImpl testComponentImpl, int id) {
-        this.testComponentImpl = testComponentImpl;
+      SwitchingProviderImpl(ComponentImpl componentImpl, int id) {
+        this.componentImpl = componentImpl;
         this.id = id;
       }
 
       @Override
-      @SuppressWarnings("unchecked")
       public T get() {
+        return get(id);
+      }
+
+      @Override
+      @SuppressWarnings("unchecked")
+      public T get(int id) {
         switch (id) {
           case 0: // java.lang.String
           return (T) TestModule_ProvideStringFactory.provideString();

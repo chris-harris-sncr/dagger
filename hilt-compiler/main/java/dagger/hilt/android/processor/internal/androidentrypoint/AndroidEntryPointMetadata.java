@@ -16,20 +16,21 @@
 
 package dagger.hilt.android.processor.internal.androidentrypoint;
 
-import static androidx.room.compiler.processing.XElementKt.isTypeElement;
-import static androidx.room.compiler.processing.XTypeKt.isVoidObject;
-import static androidx.room.compiler.processing.compat.XConverters.getProcessingEnv;
+import static androidx.room3.compiler.processing.XElementKt.isTypeElement;
+import static androidx.room3.compiler.processing.XTypeKt.isVoidObject;
+import static androidx.room3.compiler.processing.compat.XConverters.getProcessingEnv;
 import static com.google.common.collect.Iterables.getOnlyElement;
 import static dagger.hilt.processor.internal.HiltCompilerOptions.isAndroidSuperClassValidationDisabled;
 import static dagger.internal.codegen.extension.DaggerStreams.toImmutableSet;
 import static dagger.internal.codegen.xprocessing.XElements.asTypeElement;
 import static dagger.internal.codegen.xprocessing.XTypes.isDeclared;
 
-import androidx.room.compiler.processing.XAnnotation;
-import androidx.room.compiler.processing.XElement;
-import androidx.room.compiler.processing.XProcessingEnv;
-import androidx.room.compiler.processing.XType;
-import androidx.room.compiler.processing.XTypeElement;
+import androidx.room3.compiler.processing.XAnnotation;
+import androidx.room3.compiler.processing.XElement;
+import androidx.room3.compiler.processing.XExecutableParameterElement;
+import androidx.room3.compiler.processing.XProcessingEnv;
+import androidx.room3.compiler.processing.XType;
+import androidx.room3.compiler.processing.XTypeElement;
 import com.google.auto.value.AutoValue;
 import com.google.auto.value.extension.memoized.Memoized;
 import com.google.common.base.Preconditions;
@@ -44,10 +45,9 @@ import com.squareup.javapoet.TypeName;
 import dagger.hilt.android.processor.internal.AndroidClassNames;
 import dagger.hilt.processor.internal.BadInputException;
 import dagger.hilt.processor.internal.Components;
+import dagger.hilt.processor.internal.LazyString;
 import dagger.hilt.processor.internal.ProcessorErrors;
 import dagger.hilt.processor.internal.Processors;
-import dagger.hilt.processor.internal.kotlin.KotlinMetadataUtil;
-import dagger.hilt.processor.internal.kotlin.KotlinMetadataUtils;
 import dagger.internal.codegen.xprocessing.XAnnotations;
 import dagger.internal.codegen.xprocessing.XElements;
 import java.util.LinkedHashSet;
@@ -221,8 +221,19 @@ public abstract class AndroidEntryPointMetadata {
         hiltAnnotations.size() == 1,
         element,
         "Expected exactly 1 of %s. Found: %s",
-        HILT_ANNOTATION_NAMES.stream().map(ClassName::canonicalName).collect(toImmutableSet()),
-        hiltAnnotations.stream().map(XAnnotations::toStableString).collect(toImmutableSet()));
+        LazyString.of(
+            () ->
+                HILT_ANNOTATION_NAMES.stream()
+                    .map(ClassName::canonicalName)
+                    .collect(toImmutableSet())
+                    .toString()),
+        LazyString.of(
+            () ->
+                hiltAnnotations.stream()
+                    .map(XAnnotations::toStableString)
+                    .collect(toImmutableSet())
+                    .toString()));
+
     ClassName annotationClassName = getOnlyElement(hiltAnnotations).getClassName();
 
     ProcessorErrors.checkState(
@@ -252,10 +263,9 @@ public abstract class AndroidEntryPointMetadata {
       // If this AndroidEntryPoint is a Kotlin class and its base type is also Kotlin and has
       // default values declared in its constructor then error out because for the short-form
       // usage of @AndroidEntryPoint the bytecode transformation will be done incorrectly.
-      KotlinMetadataUtil metadataUtil = KotlinMetadataUtils.getMetadataUtil();
       ProcessorErrors.checkState(
-          !metadataUtil.hasMetadata(androidEntryPointElement)
-              || !metadataUtil.containsConstructorWithDefaultParam(baseElement),
+          !androidEntryPointElement.isFromKotlin()
+              || !containsConstructorWithDefaultParam(baseElement),
           baseElement,
           "The base class, '%s', of the @AndroidEntryPoint, '%s', contains a constructor with "
               + "default parameters. This is currently not supported by the Gradle plugin. Either "
@@ -324,7 +334,15 @@ public abstract class AndroidEntryPointMetadata {
     ProcessorErrors.checkState(
         inheritanceTrace.add(baseElement),
         element,
-        cyclicInheritanceErrorMessage(inheritanceTrace, baseElement));
+        "Cyclic inheritance detected. Make sure the base class of @AndroidEntryPoint "
+            + "is not the annotated class itself or subclass of the annotated class.\n"
+            + "The cyclic inheritance structure: %s --> %s\n",
+        LazyString.of(
+            () ->
+                inheritanceTrace.stream()
+                    .map(XElements::toStableString)
+                    .collect(Collectors.joining(" --> "))),
+        LazyString.of(() -> XElements.toStableString(baseElement)));
     if (hasAndroidEntryPointMetadata(baseElement)) {
       AndroidEntryPointMetadata baseMetadata =
           AndroidEntryPointMetadata.of(baseElement, inheritanceTrace);
@@ -342,17 +360,7 @@ public abstract class AndroidEntryPointMetadata {
     return Optional.empty();
   }
 
-  private static String cyclicInheritanceErrorMessage(
-      LinkedHashSet<XElement> inheritanceTrace, XTypeElement cycleEntryPoint) {
-    return String.format(
-        "Cyclic inheritance detected. Make sure the base class of @AndroidEntryPoint "
-            + "is not the annotated class itself or subclass of the annotated class.\n"
-            + "The cyclic inheritance structure: %s --> %s\n",
-        inheritanceTrace.stream()
-            .map(XElements::toStableString)
-            .collect(Collectors.joining(" --> ")),
-        XElements.toStableString(cycleEntryPoint));
-  }
+
 
   /**
    * The Android type of the Android Entry Point element. Component splits (like with fragment
@@ -439,7 +447,7 @@ public abstract class AndroidEntryPointMetadata {
           Processors.isAssignableFrom(baseElement, AndroidClassNames.APPLICATION),
           element,
           "@HiltAndroidApp base class must extend Application. Found: %s",
-          XElements.toStableString(baseElement));
+          LazyString.of(() -> XElements.toStableString(baseElement)));
       return Type.APPLICATION;
     }
 
@@ -457,7 +465,8 @@ public abstract class AndroidEntryPointMetadata {
         return Type.SERVICE;
       } else if (Processors.isAssignableFrom(baseElement, AndroidClassNames.BROADCAST_RECEIVER)) {
         return Type.BROADCAST_RECEIVER;
-      } else if (Processors.isAssignableFrom(baseElement, AndroidClassNames.FRAGMENT)) {
+      } else if (Processors.isAssignableFrom(baseElement, AndroidClassNames.FRAGMENT)
+      ) {
         return Type.FRAGMENT;
       } else if (Processors.isAssignableFrom(baseElement, AndroidClassNames.VIEW)) {
         boolean withFragmentBindings =
@@ -475,6 +484,13 @@ public abstract class AndroidEntryPointMetadata {
     }
   }
 
+  private static boolean containsConstructorWithDefaultParam(XTypeElement typeElement) {
+    return typeElement.isFromKotlin()
+        && typeElement.getConstructors().stream()
+            .flatMap(constructor -> constructor.getParameters().stream())
+            .anyMatch(XExecutableParameterElement::getHasDefaultValue);
+  }
+
   private static void checkConsistentAnnotations(
       XTypeElement element, AndroidEntryPointMetadata baseMetadata) {
     XTypeElement baseElement = baseMetadata.element();
@@ -484,8 +500,9 @@ public abstract class AndroidEntryPointMetadata {
         baseMetadata.allowsOptionalInjection()
             || !element.hasAnnotation(AndroidClassNames.OPTIONAL_INJECT),
         element,
-        "@OptionalInject Hilt class cannot extend from a non-optional @AndroidEntryPoint base: %s",
-        XElements.toStableString(element));
+        "@OptionalInject Hilt class cannot extend from a non-optional"
+            + " @AndroidEntryPoint base: %s",
+        LazyString.of(() -> XElements.toStableString(element)));
   }
 
   private static void checkAnnotationsMatch(

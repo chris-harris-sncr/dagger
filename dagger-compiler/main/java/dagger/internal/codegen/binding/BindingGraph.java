@@ -26,10 +26,11 @@ import static dagger.internal.codegen.extension.DaggerStreams.toImmutableList;
 import static dagger.internal.codegen.extension.DaggerStreams.toImmutableMap;
 import static dagger.internal.codegen.extension.DaggerStreams.toImmutableSet;
 
-import androidx.room.compiler.processing.XExecutableElement;
-import androidx.room.compiler.processing.XExecutableParameterElement;
-import androidx.room.compiler.processing.XMethodElement;
-import androidx.room.compiler.processing.XTypeElement;
+import androidx.room3.compiler.processing.XExecutableElement;
+import androidx.room3.compiler.processing.XExecutableType;
+import androidx.room3.compiler.processing.XMethodElement;
+import androidx.room3.compiler.processing.XType;
+import androidx.room3.compiler.processing.XTypeElement;
 import com.google.auto.value.AutoValue;
 import com.google.auto.value.extension.memoized.Memoized;
 import com.google.common.collect.ImmutableList;
@@ -78,6 +79,7 @@ public abstract class BindingGraph {
       extends dagger.internal.codegen.model.BindingGraph {
     private static TopLevelBindingGraph create(
         ImmutableNetwork<Node, Edge> network,
+        ImmutableSet<DependencyRequest> prunedEntryPoints,
         boolean isFullBindingGraph) {
       TopLevelBindingGraph topLevelBindingGraph =
           new AutoValue_BindingGraph_TopLevelBindingGraph(network, isFullBindingGraph);
@@ -102,12 +104,14 @@ public abstract class BindingGraph {
       topLevelBindingGraph.subcomponentNodes = subcomponentNodesBuilder.build();
       topLevelBindingGraph.frameworkTypeBindings =
           frameworkRequestBindingSet(network, topLevelBindingGraph.bindings());
+      topLevelBindingGraph.prunedEntryPoints = prunedEntryPoints;
       return topLevelBindingGraph;
     }
 
     private ImmutableMap<ComponentPath, ComponentNode> componentNodes;
     private ImmutableSetMultimap<ComponentNode, ComponentNode> subcomponentNodes;
     private ImmutableSet<Binding> frameworkTypeBindings;
+    private ImmutableSet<DependencyRequest> prunedEntryPoints;
 
     TopLevelBindingGraph() {}
 
@@ -123,6 +127,15 @@ public abstract class BindingGraph {
     /** Returns the set of subcomponent nodes of the given component node. */
     ImmutableSet<ComponentNode> subcomponentNodes(ComponentNode componentNode) {
       return subcomponentNodes.get(componentNode);
+    }
+
+    /**
+     * Returns the set of unused @OnlyUsedBy annotated entry point methods for all components.
+     *
+     * <p>Returns an empty set if this is a full binding graph.
+     */
+    ImmutableSet<DependencyRequest> prunedEntryPoints() {
+      return prunedEntryPoints;
     }
 
     // This overrides dagger.internal.codegen.model.BindingGraph to memoize the output.
@@ -207,10 +220,12 @@ public abstract class BindingGraph {
 
   static BindingGraph create(
         ImmutableNetwork<Node, Edge> network,
+        ImmutableSet<DependencyRequest> prunedEntryPoints,
         boolean isFullBindingGraph) {
     TopLevelBindingGraph topLevelBindingGraph =
         TopLevelBindingGraph.create(
             network,
+            prunedEntryPoints,
             isFullBindingGraph);
     return create(Optional.empty(), topLevelBindingGraph.rootComponentNode(), topLevelBindingGraph);
   }
@@ -295,10 +310,27 @@ public abstract class BindingGraph {
     return ((ComponentNodeImpl) componentNode()).componentDescriptor();
   }
 
+  /**
+   * Returns all unused @OnlyUsedBy annotated entry points for this component.
+   *
+   * <p>Returns an empty set if this is a full binding graph.
+   */
+  @Memoized
+  public ImmutableSet<ComponentMethodDescriptor> prunedEntryPoints() {
+    return componentDescriptor().entryPointMethods().stream()
+        .filter(
+            method ->
+                topLevelBindingGraph()
+                    .prunedEntryPoints()
+                    .contains(method.dependencyRequest().get()))
+        .collect(toImmutableSet());
+  }
+
   /** Returns all entry point methods for this component. */
   @Memoized
   public ImmutableSet<ComponentMethodDescriptor> entryPointMethods() {
     return componentDescriptor().entryPointMethods().stream()
+        .filter(method -> !prunedEntryPoints().contains(method))
         .collect(toImmutableSet());
   }
 
@@ -405,18 +437,16 @@ public abstract class BindingGraph {
   }
 
   /**
-   * Returns a map between the {@linkplain ComponentRequirement component requirement} and the
-   * corresponding {@link XExecutableParameterElement} for each module parameter in the {@linkplain
+   * Returns the {@link ComponentRequirement}s for each module parameter in the {@linkplain
    * BindingGraph#factoryMethod factory method}.
    */
   // TODO(dpb): Consider disallowing modules if none of their bindings are used.
-  public final ImmutableMap<ComponentRequirement, XExecutableParameterElement>
-      factoryMethodParameters() {
-    return factoryMethod().get().getParameters().stream()
-        .collect(
-            toImmutableMap(
-                parameter -> ComponentRequirement.forModule(parameter.getType()),
-                parameter -> parameter));
+  public final ImmutableSet<ComponentRequirement> factoryMethodRequirements() {
+    XType parentType = componentPath().parentComponent().xprocessing().getType();
+    XExecutableType resolvedFactoryMethod = factoryMethod().get().asMemberOf(parentType);
+    return resolvedFactoryMethod.getParameterTypes().stream()
+        .map(ComponentRequirement::forModule)
+        .collect(toImmutableSet());
   }
 
   /**
@@ -443,7 +473,7 @@ public abstract class BindingGraph {
                     || requiredModules.contains(requirement.typeElement()))
         .forEach(requirements::add);
     if (factoryMethod().isPresent()) {
-      requirements.addAll(factoryMethodParameters().keySet());
+      requirements.addAll(factoryMethodRequirements());
     }
     return requirements.build();
   }

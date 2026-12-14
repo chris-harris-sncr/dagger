@@ -31,9 +31,10 @@ import dagger.hilt.internal.GeneratedComponentManager;
  *
  * <p>A manager for the creation of components that live in the Activity.
  *
- * <p>Note: This class is not typed since its type in generated code is always <?> or <Object>. This
- * is mainly due to the fact that we don't know the components at the time of generation, and
- * because even the injector interface type is not a valid type if we have a hilt base class.
+ * <p>Note: This class is not typed since its type in generated code is always {@code <?>} or
+ * {@code <Object>}. This is mainly due to the fact that we don't know the components at the time
+ * of generation, and because even the injector interface type is not a valid type if we have a
+ * hilt base class.
  *
  */
 public class ActivityComponentManager
@@ -54,6 +55,9 @@ public class ActivityComponentManager
   private final GeneratedComponentManager<ActivityRetainedComponent>
       activityRetainedComponentManager;
 
+  // This field is only accessed from the UI thread.
+  private SavedStateHandleHolder activitySavedStateHandleHolder;
+
   public ActivityComponentManager(Activity activity) {
     this.activity = activity;
     this.activityRetainedComponentManager =
@@ -72,10 +76,21 @@ public class ActivityComponentManager
     return component;
   }
 
-  public final SavedStateHandleHolder getSavedStateHandleHolder() {
+  public final void initSavedStateHandleHolders() {
     // This will only be used on base activity that extends ComponentActivity.
-    return ((ActivityRetainedComponentManager) activityRetainedComponentManager)
-        .getSavedStateHandleHolder();
+    activitySavedStateHandleHolder =
+        ((ActivityRetainedComponentManager) activityRetainedComponentManager)
+            .getSavedStateHandleHolder();
+    if (activitySavedStateHandleHolder.isInvalid()) {
+      activitySavedStateHandleHolder.setExtras(
+          ((ComponentActivity) activity).getDefaultViewModelCreationExtras());
+    }
+  }
+
+  public final void clearSavedStateHandleHolders() {
+    if (activitySavedStateHandleHolder != null) {
+      activitySavedStateHandleHolder.clear();
+    }
   }
 
   protected Object createComponent() {

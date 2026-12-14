@@ -16,7 +16,7 @@
 
 package dagger.internal.codegen.writing;
 
-import static androidx.room.compiler.codegen.compat.XConverters.toJavaPoet;
+import static androidx.room3.compiler.codegen.compat.XConverters.toJavaPoet;
 import static com.google.common.base.CaseFormat.LOWER_CAMEL;
 import static com.google.common.base.CaseFormat.UPPER_CAMEL;
 import static com.google.common.base.CaseFormat.UPPER_UNDERSCORE;
@@ -46,20 +46,20 @@ import static javax.lang.model.element.Modifier.PUBLIC;
 import static javax.lang.model.element.Modifier.STATIC;
 import static javax.tools.Diagnostic.Kind.ERROR;
 
-import androidx.room.compiler.codegen.XClassName;
-import androidx.room.compiler.codegen.XCodeBlock;
-import androidx.room.compiler.codegen.XFunSpec;
-import androidx.room.compiler.codegen.XParameterSpec;
-import androidx.room.compiler.codegen.XPropertySpec;
-import androidx.room.compiler.codegen.XTypeName;
-import androidx.room.compiler.codegen.XTypeSpec;
-import androidx.room.compiler.processing.XExecutableParameterElement;
-import androidx.room.compiler.processing.XMessager;
-import androidx.room.compiler.processing.XMethodElement;
-import androidx.room.compiler.processing.XProcessingEnv;
-import androidx.room.compiler.processing.XType;
-import androidx.room.compiler.processing.XTypeElement;
-import androidx.room.compiler.processing.XVariableElement;
+import androidx.room3.compiler.codegen.XClassName;
+import androidx.room3.compiler.codegen.XCodeBlock;
+import androidx.room3.compiler.codegen.XFunSpec;
+import androidx.room3.compiler.codegen.XParameterSpec;
+import androidx.room3.compiler.codegen.XPropertySpec;
+import androidx.room3.compiler.codegen.XTypeName;
+import androidx.room3.compiler.codegen.XTypeSpec;
+import androidx.room3.compiler.processing.XExecutableParameterElement;
+import androidx.room3.compiler.processing.XMessager;
+import androidx.room3.compiler.processing.XMethodElement;
+import androidx.room3.compiler.processing.XProcessingEnv;
+import androidx.room3.compiler.processing.XType;
+import androidx.room3.compiler.processing.XTypeElement;
+import androidx.room3.compiler.processing.XVariableElement;
 import com.google.common.base.Function;
 import com.google.common.base.Supplier;
 import com.google.common.collect.ImmutableList;
@@ -81,13 +81,13 @@ import dagger.internal.codegen.binding.ComponentDescriptor;
 import dagger.internal.codegen.binding.ComponentDescriptor.ComponentMethodDescriptor;
 import dagger.internal.codegen.binding.ComponentRequirement;
 import dagger.internal.codegen.binding.KeyVariableNamer;
-import dagger.internal.codegen.binding.MethodSignature;
 import dagger.internal.codegen.binding.ModuleDescriptor;
 import dagger.internal.codegen.compileroption.CompilerOptions;
 import dagger.internal.codegen.model.BindingGraph.Node;
 import dagger.internal.codegen.model.Key;
 import dagger.internal.codegen.model.RequestKind;
 import dagger.internal.codegen.xprocessing.Accessibility;
+import dagger.internal.codegen.xprocessing.MethodSignature;
 import dagger.internal.codegen.xprocessing.XFunSpecs;
 import dagger.internal.codegen.xprocessing.XParameterSpecs;
 import dagger.internal.codegen.xprocessing.XPropertySpecs;
@@ -378,6 +378,25 @@ public final class ComponentImplementation {
     checkArgument(
         componentImplementation.componentShard != null,
         "The component shard must be set before computing the component fields.");
+    // Claim method parameter names from all component and creator methods so that generated
+    // component fields (e.g. `testComponentImpl`) do not collide with or get shadowed by
+    // user-defined method parameters when referenced unqualified inside generated methods.
+    UniqueNameSet componentMethodParameterNames = new UniqueNameSet();
+    componentImplementation
+        .graph
+        .componentDescriptorsByPath()
+        .values()
+        .stream()
+        .flatMap(
+            descriptor ->
+                Stream.concat(
+                    Stream.of(descriptor.typeElement()),
+                    descriptor.creatorDescriptor().stream()
+                        .map(ComponentCreatorDescriptor::typeElement)))
+        .flatMap(type -> XTypeElements.getAllNonPrivateInstanceMethods(type).stream())
+        .flatMap(method -> method.getParameters().stream())
+        .map(XExecutableParameterElement::getJvmName)
+        .forEach(componentMethodParameterNames::claim);
     ImmutableList.Builder<ComponentImplementation> builder = ImmutableList.builder();
     for (ComponentImplementation curr = componentImplementation;
         curr != null;
@@ -403,15 +422,14 @@ public final class ComponentImplementation {
                       componentImpl.isNested()
                           ? simpleVariableName(componentImpl.name())
                           : simpleVariableName(component);
+                  if (fieldName.equals(componentImpl.name().getSimpleName())) {
+                    fieldName = "_" + fieldName;
+                  }
+                  fieldName =
+                      componentImplementation.componentShard.getUniqueFieldName(
+                          componentMethodParameterNames.getUniqueName(fieldName));
                   XPropertySpecs.Builder field =
-                      XPropertySpecs.builder(
-                          fieldName.equals(componentImpl.name().getSimpleName())
-                              ? "_" + fieldName
-                              : fieldName,
-                          fieldType,
-                          PRIVATE,
-                          FINAL);
-                  componentImplementation.componentShard.componentFieldNames.claim(fieldName);
+                      XPropertySpecs.builder(fieldName, fieldType, PRIVATE, FINAL);
 
                   return field.build();
                 }));
@@ -496,7 +514,7 @@ public final class ComponentImplementation {
 
     private ShardImplementation(XClassName name) {
       this.name = name;
-      this.switchingProviders = new SwitchingProviders(this, compilerOptions, processingEnv);
+      this.switchingProviders = new SwitchingProviders(this, compilerOptions);
       if (graph.componentDescriptor().isProduction()) {
         claimMethodName(CANCELLATION_LISTENER_METHOD_NAME);
       }
@@ -518,12 +536,18 @@ public final class ComponentImplementation {
 
     private ShardImplementation createShard() {
       checkState(isComponentShard(), "Only the componentShard can create other shards.");
-      return new ShardImplementation(
-          topLevelImplementation()
-              .name()
-              .nestedClass(
-                  topLevelImplementation()
-                      .getUniqueClassName(getComponentShard().name().getSimpleName() + "Shard")));
+      ShardImplementation shard =
+          new ShardImplementation(
+              topLevelImplementation()
+                  .name()
+                  .nestedClass(
+                      topLevelImplementation()
+                          .getUniqueClassName(
+                              getComponentShard().name().getSimpleName() + "Shard")));
+      componentFieldsByImplementation.values().stream()
+          .map(field -> toJavaPoet(field).name)
+          .forEach(shard.componentFieldNames::claim);
+      return shard;
     }
 
     public ImmutableList<XParameterSpec> constructorParameters() {
@@ -908,7 +932,9 @@ public final class ComponentImplementation {
               Stream.concat(
                       creatorComponentFields().stream().map(field -> XCodeBlock.of("%N", field)),
                       method.getParameters().stream()
-                          .map(param -> XCodeBlock.of("%N", param.getName()))) // SUPPRESS_GET_NAME_CHECK
+                          .map(
+                              param ->
+                                  XCodeBlock.of("%N", param.getName()))) // SUPPRESS_GET_NAME_CHECK
                   .collect(toParametersCodeBlock())));
 
       parent.get().getComponentShard().addMethod(COMPONENT_METHOD, method.build());
@@ -921,13 +947,36 @@ public final class ComponentImplementation {
       Set<MethodSignature> methodDescriptors = new HashSet<>();
       for (ComponentMethodDescriptor method : graph.entryPointMethods()) {
         MethodSignature signature =
-            MethodSignature.forComponentMethod(method, componentType, processingEnv);
+            MethodSignature.ofDeclaredType(method.methodElement(), componentType);
         if (methodDescriptors.add(signature)) {
           addMethod(
               COMPONENT_METHOD,
               componentRequestRepresentationsProvider.get().getComponentMethod(method));
         }
       }
+      // If a component class implements multiple interfaces, and these interfaces all
+      // declare a method with the same signature, we should only implement one of them,
+      // favoring a used method implementation over an unused implementation. The first pass above
+      // will try to add all methods that are declared as being used, the second pass here will add
+      // methods for unused entry points.
+      for (ComponentMethodDescriptor method : graph.prunedEntryPoints()) {
+        MethodSignature signature =
+            MethodSignature.ofDeclaredType(method.methodElement(), componentType);
+        if (methodDescriptors.add(signature)) {
+          addMethod(COMPONENT_METHOD, getUnusedComponentMethod(method));
+        }
+      }
+    }
+
+    public XFunSpec getUnusedComponentMethod(ComponentMethodDescriptor componentMethod) {
+      return overriding(
+              componentMethod.methodElement(),
+              graph.componentTypeElement().getType(),
+              compilerOptions)
+          .addStatement(
+              "throw new UnsupportedOperationException(\"This entry point is pruned because it has"
+                  + " been marked as unused, please update @OnlyUsedBy to reflect its usage.\")")
+          .build();
     }
 
     private void addChildComponents() {
@@ -1147,7 +1196,7 @@ public final class ComponentImplementation {
     if (graph.componentDescriptor().hasCreator()) {
       return graph.componentRequirements().asList();
     } else if (graph.factoryMethod().isPresent()) {
-      return graph.factoryMethodParameters().keySet().asList();
+      return graph.factoryMethodRequirements().asList();
     } else {
       throw new AssertionError(
           "Expected either a component creator or factory method but found neither.");

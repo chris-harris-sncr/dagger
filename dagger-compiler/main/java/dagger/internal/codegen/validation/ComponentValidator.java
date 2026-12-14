@@ -16,7 +16,7 @@
 
 package dagger.internal.codegen.validation;
 
-import static androidx.room.compiler.processing.XTypeKt.isVoid;
+import static androidx.room3.compiler.processing.XTypeKt.isVoid;
 import static com.google.common.base.Verify.verify;
 import static com.google.common.collect.Iterables.consumingIterable;
 import static com.google.common.collect.Iterables.getOnlyElement;
@@ -39,19 +39,21 @@ import static dagger.internal.codegen.xprocessing.XElements.asTypeElement;
 import static dagger.internal.codegen.xprocessing.XElements.getAnyAnnotation;
 import static dagger.internal.codegen.xprocessing.XElements.getSimpleName;
 import static dagger.internal.codegen.xprocessing.XElements.hasAnyAnnotation;
+import static dagger.internal.codegen.xprocessing.XElements.isPrivate;
 import static dagger.internal.codegen.xprocessing.XProcessingEnvs.javacOverrides;
 import static dagger.internal.codegen.xprocessing.XTypeElements.getAllUnimplementedMethods;
+import static dagger.internal.codegen.xprocessing.XTypeElements.isEffectivelyPrivate;
 import static dagger.internal.codegen.xprocessing.XTypes.isDeclared;
 import static java.util.Comparator.comparing;
 
-import androidx.room.compiler.codegen.XClassName;
-import androidx.room.compiler.codegen.XTypeName;
-import androidx.room.compiler.processing.XAnnotation;
-import androidx.room.compiler.processing.XExecutableParameterElement;
-import androidx.room.compiler.processing.XMethodElement;
-import androidx.room.compiler.processing.XMethodType;
-import androidx.room.compiler.processing.XType;
-import androidx.room.compiler.processing.XTypeElement;
+import androidx.room3.compiler.codegen.XClassName;
+import androidx.room3.compiler.codegen.XTypeName;
+import androidx.room3.compiler.processing.XAnnotation;
+import androidx.room3.compiler.processing.XExecutableParameterElement;
+import androidx.room3.compiler.processing.XMethodElement;
+import androidx.room3.compiler.processing.XMethodType;
+import androidx.room3.compiler.processing.XType;
+import androidx.room3.compiler.processing.XTypeElement;
 import com.google.common.collect.HashMultimap;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
@@ -59,16 +61,15 @@ import com.google.common.collect.LinkedHashMultimap;
 import com.google.common.collect.Maps;
 import com.google.common.collect.SetMultimap;
 import com.google.common.collect.Sets;
-import dagger.Component;
 import dagger.internal.codegen.base.ClearableCache;
 import dagger.internal.codegen.base.ComponentAnnotation;
 import dagger.internal.codegen.base.ComponentKind;
 import dagger.internal.codegen.base.DaggerSuperficialValidation;
 import dagger.internal.codegen.base.ModuleKind;
+import dagger.internal.codegen.base.ValidationReport;
 import dagger.internal.codegen.binding.DependencyRequestFactory;
 import dagger.internal.codegen.binding.ErrorMessages;
 import dagger.internal.codegen.binding.MethodSignatureFormatter;
-import dagger.internal.codegen.kotlin.KotlinMetadataUtil;
 import dagger.internal.codegen.model.DependencyRequest;
 import dagger.internal.codegen.model.Key;
 import dagger.internal.codegen.xprocessing.XTypeElements;
@@ -85,7 +86,6 @@ import java.util.Queue;
 import java.util.Set;
 import javax.inject.Inject;
 import javax.inject.Singleton;
-import javax.lang.model.SourceVersion;
 
 /**
  * Performs superficial validation of the contract of the {@link Component} and {@link
@@ -101,7 +101,6 @@ public final class ComponentValidator implements ClearableCache {
   private final DependencyRequestFactory dependencyRequestFactory;
   private final DaggerSuperficialValidation superficialValidation;
   private final Map<XTypeElement, ValidationReport> reports = new HashMap<>();
-  private final KotlinMetadataUtil metadataUtil;
 
   @Inject
   ComponentValidator(
@@ -111,8 +110,7 @@ public final class ComponentValidator implements ClearableCache {
       MembersInjectionValidator membersInjectionValidator,
       MethodSignatureFormatter methodSignatureFormatter,
       DependencyRequestFactory dependencyRequestFactory,
-      DaggerSuperficialValidation superficialValidation,
-      KotlinMetadataUtil metadataUtil) {
+      DaggerSuperficialValidation superficialValidation) {
     this.moduleValidator = moduleValidator;
     this.creatorValidator = creatorValidator;
     this.dependencyRequestValidator = dependencyRequestValidator;
@@ -120,7 +118,6 @@ public final class ComponentValidator implements ClearableCache {
     this.methodSignatureFormatter = methodSignatureFormatter;
     this.dependencyRequestFactory = dependencyRequestFactory;
     this.superficialValidation = superficialValidation;
-    this.metadataUtil = metadataUtil;
   }
 
   @Override
@@ -169,13 +166,13 @@ public final class ComponentValidator implements ClearableCache {
         // the remaining checks will likely just output unhelpful noise in such cases.
         return report.addError(invalidTypeError(), component).build();
       }
-      validateFields();
+      superficialValidation.validateTypeOf(component);
+      validateComponentVisibility();
       validateUseOfCancellationPolicy();
       validateIsAbstractType();
       validateCreators();
       validateNoReusableAnnotation();
       validateComponentMethods();
-      validateNoConflictingEntryPoints();
       validateSubcomponentReferences();
       validateComponentDependencies();
       validateReferencedModules();
@@ -188,6 +185,20 @@ public final class ComponentValidator implements ClearableCache {
       return String.format(
           "Components may not be annotated with more than one component annotation: found %s",
           annotationsFor(componentKinds));
+    }
+
+    private void validateComponentVisibility() {
+      if (isPrivate(component)) {
+        report.addError(
+            String.format("@%s cannot be private.", componentKind().annotation().getSimpleName()),
+            component);
+      } else if (isEffectivelyPrivate(component)) {
+        report.addError(
+            String.format(
+                "@%s cannot be enclosed in private types.",
+                componentKind().annotation().getSimpleName()),
+            component);
+      }
     }
 
     private void validateUseOfCancellationPolicy() {
@@ -208,18 +219,6 @@ public final class ComponentValidator implements ClearableCache {
       return String.format(
           "@%s may only be applied to an interface or abstract class",
           componentKind().annotation().getSimpleName());
-    }
-
-    private void validateFields() {
-      component.getDeclaredMethods().stream()
-          .filter(method -> method.isKotlinPropertySetter() && method.isAbstract())
-          .forEach(
-              method ->
-                  report.addError(
-                      String.format(
-                          "Cannot use 'abstract var' property in a component declaration to get a"
-                              + " binding. Use 'val' or 'fun' instead: %s",
-                          method.getPropertyName())));
     }
 
     private void validateCreators() {
@@ -245,23 +244,28 @@ public final class ComponentValidator implements ClearableCache {
     }
 
     private void validateComponentMethods() {
-      validateClassMethodName();
       getAllUnimplementedMethods(component).stream()
           .map(ComponentMethodValidator::new)
           .forEachOrdered(ComponentMethodValidator::validateMethod);
+
+      // Only validate conflicting component methods if the component methods themselves are valid.
+      if (report.build().isClean()) {
+        validateNoConflictingComponentMethods();
+      }
     }
 
-    private void validateClassMethodName() {
-      if (metadataUtil.hasMetadata(component)) {
-        metadataUtil
-            .getAllMethodNamesBySignature(component)
-            .forEach(
-                (signature, name) -> {
-                  if (SourceVersion.isKeyword(name)) {
-                    report.addError("Can not use a Java keyword as method name: " + signature);
-                  }
-                });
-      }
+    private void validateNoConflictingComponentMethods() {
+      // Collect entry point methods that are not overridden by others. If the "same" method is
+      // inherited from more than one supertype, each will be in the multimap.
+      SetMultimap<String, XMethodElement> entryPoints = HashMultimap.create();
+      XTypeElements.getAllMethods(component).stream()
+          .filter(method -> isEntryPoint(method, method.asMemberOf(component.getType())))
+          .forEach(
+              method -> addMethodUnlessOverridden(method, entryPoints.get(getSimpleName(method))));
+
+      asMap(entryPoints).values().stream()
+          .filter(methods -> distinctKeys(methods).size() > 1)
+          .forEach(this::reportConflictingEntryPoints);
     }
 
     private class ComponentMethodValidator {
@@ -280,6 +284,7 @@ public final class ComponentValidator implements ClearableCache {
       }
 
       void validateMethod() {
+        superficialValidation.validateTypeOf(method);
         validateNoTypeVariables();
 
         // abstract methods are ones we have to implement, so they each need to be validated
@@ -447,6 +452,17 @@ public final class ComponentValidator implements ClearableCache {
           report.addError(
               "Members injection methods may only return the injected type or void.", method);
         }
+        if (method.isKotlinPropertySetter()) {
+          // Kotlin "var" properties result in a setter method like "#setFoo(Foo)" which act like
+          // members injection methods in a Dagger component. However, this is rarely what a user
+          // actually intends when using "var" so we just ban it.
+          report.addError(
+              String.format(
+                  "Cannot use 'abstract var' property in a component declaration to get a"
+                      + " binding. Use 'val' or 'fun' instead: %s",
+                  method.getPropertyName()),
+              method);
+        }
       }
 
       private void reportInvalidMethod() {
@@ -455,20 +471,6 @@ public final class ComponentValidator implements ClearableCache {
                 + "subcomponent factory method. Dagger cannot implement this method",
             method);
       }
-    }
-
-    private void validateNoConflictingEntryPoints() {
-      // Collect entry point methods that are not overridden by others. If the "same" method is
-      // inherited from more than one supertype, each will be in the multimap.
-      SetMultimap<String, XMethodElement> entryPoints = HashMultimap.create();
-      XTypeElements.getAllMethods(component).stream()
-          .filter(method -> isEntryPoint(method, method.asMemberOf(component.getType())))
-          .forEach(
-              method -> addMethodUnlessOverridden(method, entryPoints.get(getSimpleName(method))));
-
-      asMap(entryPoints).values().stream()
-          .filter(methods -> distinctKeys(methods).size() > 1)
-          .forEach(this::reportConflictingEntryPoints);
     }
 
     private void reportConflictingEntryPoints(Collection<XMethodElement> methods) {

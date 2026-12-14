@@ -16,8 +16,8 @@
 
 package dagger.internal.codegen.binding;
 
-import static androidx.room.compiler.processing.XElementKt.isMethod;
-import static androidx.room.compiler.processing.XElementKt.isVariableElement;
+import static androidx.room3.compiler.processing.XElementKt.isMethod;
+import static androidx.room3.compiler.processing.XElementKt.isVariableElement;
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.base.Preconditions.checkNotNull;
 import static com.google.common.base.Preconditions.checkState;
@@ -29,15 +29,15 @@ import static dagger.internal.codegen.xprocessing.XElements.asVariable;
 import static dagger.internal.codegen.xprocessing.XTypes.erasedTypeName;
 import static dagger.internal.codegen.xprocessing.XTypes.isDeclared;
 
-import androidx.room.compiler.processing.XConstructorElement;
-import androidx.room.compiler.processing.XConstructorType;
-import androidx.room.compiler.processing.XElement;
-import androidx.room.compiler.processing.XExecutableParameterElement;
-import androidx.room.compiler.processing.XMethodElement;
-import androidx.room.compiler.processing.XMethodType;
-import androidx.room.compiler.processing.XType;
-import androidx.room.compiler.processing.XTypeElement;
-import androidx.room.compiler.processing.XVariableElement;
+import androidx.room3.compiler.processing.XConstructorElement;
+import androidx.room3.compiler.processing.XConstructorType;
+import androidx.room3.compiler.processing.XElement;
+import androidx.room3.compiler.processing.XExecutableParameterElement;
+import androidx.room3.compiler.processing.XMethodElement;
+import androidx.room3.compiler.processing.XMethodType;
+import androidx.room3.compiler.processing.XType;
+import androidx.room3.compiler.processing.XTypeElement;
+import androidx.room3.compiler.processing.XVariableElement;
 import com.google.common.collect.ImmutableCollection;
 import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Iterables;
@@ -53,6 +53,7 @@ import dagger.internal.codegen.xprocessing.Nullability;
 import dagger.internal.codegen.xprocessing.XTypeNames;
 import java.util.Optional;
 import javax.inject.Inject;
+import javax.inject.Provider;
 
 /** A factory for {@link Binding} objects. */
 public final class BindingFactory {
@@ -60,17 +61,21 @@ public final class BindingFactory {
   private final DependencyRequestFactory dependencyRequestFactory;
   private final InjectionSiteFactory injectionSiteFactory;
   private final InjectionAnnotations injectionAnnotations;
+  // We need a provider to avoid circular dependencies.
+  private final Provider<InjectBindingRegistry> injectBindingRegistryProvider;
 
   @Inject
   BindingFactory(
       KeyFactory keyFactory,
       DependencyRequestFactory dependencyRequestFactory,
       InjectionSiteFactory injectionSiteFactory,
-      InjectionAnnotations injectionAnnotations) {
+      InjectionAnnotations injectionAnnotations,
+      Provider<InjectBindingRegistry> injectBindingRegistryProvider) {
     this.keyFactory = keyFactory;
     this.dependencyRequestFactory = dependencyRequestFactory;
     this.injectionSiteFactory = injectionSiteFactory;
     this.injectionAnnotations = injectionAnnotations;
+    this.injectBindingRegistryProvider = injectBindingRegistryProvider;
   }
 
   /**
@@ -160,6 +165,47 @@ public final class BindingFactory {
                 ? Optional.of(assistedInjectionBinding(constructorElement, Optional.empty()))
                 : Optional.empty())
         .build();
+  }
+
+  /**
+   * Returns an {@link BindingKind#INJECTION} binding returned by a parameterless {@code @Binds}
+   * method.
+   *
+   * <p>Although these are {@code @Binds} methods, they are represented as {@link InjectionBinding}s
+   * rather than {@link DelegateBinding}s. This is because a parameterless {@code @Binds} method
+   * binds the return type to its {@code @Inject} constructor. If this were a {@link
+   * DelegateBinding}, both the delegate and the underlying {@code @Inject} binding would have the
+   * same key, leading to duplicate binding errors and cyclical dependency issues in both binding
+   * graph resolution and code generation. Representing it as an {@link InjectionBinding} allows us
+   * to augment the implicit injection binding with metadata from the {@code @Binds} method (e.g.,
+   * {@code contributingModule}) without creating duplicate keys.
+   *
+   * @param bindsMethod the parameterless {@code @Binds}-annotated method
+   * @param module the installed module that declares or inherits the method
+   */
+  public Optional<InjectionBinding> explicitInjectionBinding(
+      XMethodElement bindsMethod, XTypeElement module) {
+    checkArgument(bindsMethod.hasAnnotation(XTypeNames.BINDS));
+    checkArgument(bindsMethod.getParameters().isEmpty());
+    // Normally, we would use the input method as the binding element, but as in this case it is an
+    // Binds method that breaks assumptions for an InjectionBinding. Instead, we use the @Inject
+    // constructor as the binding element and expose the @Binds method via
+    // InjectionBinding#declaringElement().
+    // We call InjectBindingRegistry#getOrFindInjectionBinding() rather than calling
+    // BindingFactory#injectionBinding() directly because the former ensures that the binding is
+    // properly validated before returning the binding.
+    Key key = keyFactory.forDelegateDeclaration(bindsMethod, module); // Key from @Binds
+    return injectBindingRegistryProvider
+        .get()
+        .getOrFindInjectionBinding(key)
+        .map(
+            binding ->
+                ((InjectionBinding) binding)
+                    .toBuilder()
+                        .key(key)
+                        .contributingModule(module) // Mark as coming from module
+                        .declaringElement(bindsMethod)
+                        .build());
   }
 
   public AssistedFactoryBinding assistedFactoryBinding(
@@ -389,17 +435,6 @@ public final class BindingFactory {
     return delegateBinding(delegateDeclaration, Optional.empty());
   }
 
-  /**
-   * Returns a {@link BindingKind#DELEGATE} binding.
-   *
-   * @param delegateDeclaration the {@code @Binds}-annotated declaration
-   * @param actualBinding the binding that satisfies the {@code @Binds} declaration
-   */
-  DelegateBinding delegateBinding(
-      DelegateDeclaration delegateDeclaration, ContributionBinding actualBinding) {
-    return delegateBinding(delegateDeclaration, delegateBindingType(Optional.of(actualBinding)));
-  }
-
   private DelegateBinding delegateBinding(
       DelegateDeclaration delegateDeclaration, Optional<BindingType> optionalBindingType) {
     return DelegateBinding.builder()
@@ -415,7 +450,7 @@ public final class BindingFactory {
                 // In this case, multibound map contributions will always return the key type
                 // without framework types, i.e. Map<K,V>.
                 ? delegateDeclaration.key()
-                // This is used by LegacyBindingGraphFactory, which passes in a non-empty
+                // This is used by unresolvedDelegateBinding, which passes in a non-empty
                 // optionalBindingType. Then, KeyFactory decides whether or not multibound map
                 // contributions should include the factory type based on the compiler flag,
                 // -Adagger.useFrameworkTypeInMapMultibindingContributionKey.
@@ -432,14 +467,6 @@ public final class BindingFactory {
    */
   public DelegateBinding unresolvedDelegateBinding(DelegateDeclaration delegateDeclaration) {
     return delegateBinding(delegateDeclaration, Optional.of(BindingType.PROVISION));
-  }
-
-  private Optional<BindingType> delegateBindingType(Optional<ContributionBinding> actualBinding) {
-    if (actualBinding.isEmpty()) {
-      return Optional.empty();
-    }
-    checkArgument(actualBinding.get().bindingType() != BindingType.MEMBERS_INJECTION);
-    return Optional.of(actualBinding.get().bindingType());
   }
 
   /** Returns an {@link BindingKind#OPTIONAL} present binding for {@code key}. */

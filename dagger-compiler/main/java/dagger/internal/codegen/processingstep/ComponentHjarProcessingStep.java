@@ -21,15 +21,14 @@ import static dagger.internal.codegen.base.ComponentAnnotation.rootComponentAnno
 import static dagger.internal.codegen.base.ComponentCreatorAnnotation.rootComponentCreatorAnnotations;
 import static java.util.Collections.disjoint;
 
-import androidx.room.compiler.codegen.XClassName;
-import androidx.room.compiler.processing.XTypeElement;
+import androidx.room3.compiler.codegen.XClassName;
+import androidx.room3.compiler.processing.XTypeElement;
 import com.google.common.collect.ImmutableSet;
 import dagger.internal.codegen.base.SourceFileGenerator;
-import dagger.internal.codegen.binding.BindingGraph;
+import dagger.internal.codegen.base.ValidationReport;
 import dagger.internal.codegen.binding.ComponentDescriptor;
 import dagger.internal.codegen.validation.ComponentCreatorValidator;
 import dagger.internal.codegen.validation.ComponentValidator;
-import dagger.internal.codegen.validation.ValidationReport;
 import java.util.Set;
 import javax.inject.Inject;
 
@@ -44,7 +43,8 @@ import javax.inject.Inject;
  * compilation succeeded.
  *
  * <p>The components emitted by this processing step include all of the API elements exposed by the
- * normal step. Method bodies are omitted as Turbine ignores them entirely.
+ * normal step, with placeholder constructor and method bodies so the generated code compiles under
+ * both Turbine and Javac.
  */
 final class ComponentHjarProcessingStep extends TypeCheckingProcessingStep<XTypeElement> {
   private final ComponentValidator componentValidator;
@@ -67,6 +67,11 @@ final class ComponentHjarProcessingStep extends TypeCheckingProcessingStep<XType
   @Override
   public Set<XClassName> annotationClassNames() {
     return union(rootComponentAnnotations(), rootComponentCreatorAnnotations());
+  }
+
+  @Override
+  protected boolean requiresPreValidation() {
+    return false;
   }
 
   // TODO(ronshapiro): Validation might not even be necessary. We should measure it and figure out

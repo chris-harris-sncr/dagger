@@ -30,6 +30,8 @@ EXCLUDED_MAVEN_DEPS = SHADED_MAVEN_DEPS + [
     # we exclude the transitive dep during validation as it will be required because the alias in
     # third_party/java/androidx/annotation/BUILD.oss exports both.
     "androidx.annotation:annotation-jvm",
+    # Same KMP umbrella redirect for KotlinPoet 2.x (third_party/kotlin/kotlinpoet/BUILD.oss).
+    "com.squareup:kotlinpoet-jvm",
 ]
 
 def dagger_pom_file(name, targets, artifact_name, artifact_id, packaging = None, **kwargs):
@@ -60,6 +62,7 @@ def gen_maven_artifact(
         artifact_name,
         artifact_coordinates,
         artifact_target,
+        java_language_version,
         artifact_target_libs = None,
         artifact_target_maven_deps = None,
         artifact_target_maven_deps_banned = None,
@@ -96,7 +99,8 @@ def gen_maven_artifact(
         lint_deps,
         proguard_and_r8_specs,
         r8_specs,
-        proguard_specs
+        proguard_specs,
+        java_language_version,
     )
 
 def _gen_maven_artifact(
@@ -119,7 +123,8 @@ def _gen_maven_artifact(
         lint_deps,
         proguard_and_r8_specs,
         r8_specs,
-        proguard_specs):
+        proguard_specs,
+        java_language_version):
     """Generates the files required for a maven artifact.
 
     This macro generates the following targets:
@@ -159,6 +164,8 @@ def _gen_maven_artifact(
       r8_specs: The proguard spec files to be used only for r8 when packaging an 'jar'.
       proguard_specs: The proguard spec files to be used only for proguard not r8 when
                            packaging an 'jar'.
+      java_language_version: The Java language version (e.g. "8", "11") to compile the
+                             artifact classes with.
     """
 
     _validate_maven_deps(
@@ -195,6 +202,7 @@ def _gen_maven_artifact(
             name = name + "-classes",
             testonly = testonly,
             jars = artifact_targets + shaded_deps,
+            java_language_version = java_language_version,
             merge_meta_inf_files = merge_meta_inf_files,
         )
         if lint_deps:
@@ -202,6 +210,7 @@ def _gen_maven_artifact(
             jarjar_library(
                 name = name + "-lint",
                 jars = lint_deps,
+                java_language_version = java_language_version,
             )
             lint_jar_name = name + "-lint.jar"
         else:
@@ -264,6 +273,7 @@ def _gen_maven_artifact(
             name = name + "-classes",
             testonly = testonly,
             jars = artifact_targets + shaded_deps,
+            java_language_version = java_language_version,
             merge_meta_inf_files = merge_meta_inf_files,
         )
         jar_name = name + "-classes.jar"
@@ -420,7 +430,7 @@ def _package_android_library_impl(ctx):
                 cp {proguardSpec} $TMPDIR/proguard.txt
             fi
             touch $TMPDIR/R.txt
-            zip -j {outputFile} $TMPDIR/*
+            zip -q -j {outputFile} $TMPDIR/*
             """.format(
             manifest = ctx.file.manifest.path,
             classesJar = ctx.file.classesJar.path,
@@ -428,6 +438,7 @@ def _package_android_library_impl(ctx):
             proguardSpec = ctx.file.proguardSpec.path if ctx.file.proguardSpec else "none",
             outputFile = ctx.outputs.aar.path,
         ),
+        mnemonic = "DaggerPackageAndroidLib",
     )
 
 _package_android_library = rule(
@@ -488,6 +499,7 @@ def _package_r8_and_proguard_rule_impl(ctx):
             proguardSpec = ctx.file.proguardSpec.path if ctx.file.proguardSpec else "none",
             outputFile = ctx.outputs.jar.path,
         ),
+        mnemonic = "DaggerPackageR8AndProguard",
     )
 
 _package_r8_and_proguard_rule = rule(

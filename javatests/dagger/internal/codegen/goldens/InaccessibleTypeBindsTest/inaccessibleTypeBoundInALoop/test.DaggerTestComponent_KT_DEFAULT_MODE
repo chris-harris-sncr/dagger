@@ -39,32 +39,32 @@ final class DaggerTestComponent {
     }
 
     public TestComponent build() {
-      return new TestComponentImpl();
+      return new ComponentImpl();
     }
   }
 
-  private static final class TestComponentImpl implements TestComponent {
-    private final TestComponentImpl testComponentImpl = this;
+  private static final class ComponentImpl implements TestComponent {
+    private final ComponentImpl componentImpl = this;
 
     /**
      * {@code Provider<other.FooImpl>}
      */
     Provider<?> fooImplProvider;
 
-    TestComponentImpl() {
+    ComponentImpl() {
 
       initialize();
 
     }
 
     Object fooImpl() {
-      return FooImpl_Factory.newInstance(fooImplProvider);
+      return FooImpl_Factory.newInstance(((Provider) (fooImplProvider)));
     }
 
     @SuppressWarnings("unchecked")
     private void initialize() {
       this.fooImplProvider = new DelegateFactory<>();
-      DelegateFactory.setDelegate((Provider<Object>) (fooImplProvider), (Provider<Object>) (FooImpl_Factory.create(fooImplProvider)));
+      DelegateFactory.setDelegate((Provider) (fooImplProvider), FooImpl_Factory.create(((Provider) (fooImplProvider))));
     }
 
     @Override

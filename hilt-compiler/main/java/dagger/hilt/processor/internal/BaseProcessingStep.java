@@ -18,10 +18,10 @@ package dagger.hilt.processor.internal;
 
 import static dagger.internal.codegen.extension.DaggerStreams.toImmutableSet;
 
-import androidx.room.compiler.processing.XElement;
-import androidx.room.compiler.processing.XProcessingEnv;
-import androidx.room.compiler.processing.XProcessingStep;
-import androidx.room.compiler.processing.XRoundEnv;
+import androidx.room3.compiler.processing.XElement;
+import androidx.room3.compiler.processing.XProcessingEnv;
+import androidx.room3.compiler.processing.XProcessingStep;
+import androidx.room3.compiler.processing.XRoundEnv;
 import com.google.common.collect.ImmutableSet;
 import com.squareup.javapoet.ClassName;
 import java.util.Map;
@@ -74,8 +74,12 @@ public abstract class BaseProcessingStep implements XProcessingStep {
     }
   }
 
-  // When this method is not implemented by users, all annotated elements will processed by this
-  // processing step.
+  /**
+   * Returns the annotation class names processed by this step.
+   *
+   * <p>When this method is not overridden, all annotated elements will be processed by this
+   * processing step.
+   */
   protected ImmutableSet<ClassName> annotationClassNames() {
     isAnnotationClassNamesOverridden = false;
     return ImmutableSet.of();

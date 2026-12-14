@@ -18,17 +18,18 @@ package dagger.hilt.processor.internal.root;
 
 import static com.google.common.base.Preconditions.checkState;
 import static dagger.hilt.processor.internal.HiltCompilerOptions.isCrossCompilationRootValidationDisabled;
+import static dagger.hilt.processor.internal.HiltCompilerOptions.isHeaderCompilation;
 import static dagger.hilt.processor.internal.HiltCompilerOptions.isSharedTestComponentsEnabled;
 import static dagger.hilt.processor.internal.HiltCompilerOptions.useAggregatingRootProcessor;
 import static dagger.internal.codegen.extension.DaggerStreams.toImmutableList;
 import static dagger.internal.codegen.extension.DaggerStreams.toImmutableSet;
 import static java.util.Arrays.stream;
 
-import androidx.room.compiler.processing.XElement;
-import androidx.room.compiler.processing.XFiler.Mode;
-import androidx.room.compiler.processing.XProcessingEnv;
-import androidx.room.compiler.processing.XRoundEnv;
-import androidx.room.compiler.processing.XTypeElement;
+import androidx.room3.compiler.processing.XElement;
+import androidx.room3.compiler.processing.XFiler.Mode;
+import androidx.room3.compiler.processing.XProcessingEnv;
+import androidx.room3.compiler.processing.XRoundEnv;
+import androidx.room3.compiler.processing.XTypeElement;
 import com.google.common.collect.ImmutableSet;
 import com.squareup.javapoet.ClassName;
 import dagger.hilt.processor.internal.BadInputException;
@@ -56,14 +57,16 @@ import java.util.Set;
 /** Processor that outputs dagger components based on transitive build deps. */
 public final class RootProcessingStep extends BaseProcessingStep {
 
+  private final RootMetadataCache cache;
   private boolean processed;
   // TODO(b/297889547) do not run preProcess and postProcess if supported annotation isn't present
   // in the environment.
   private boolean hasElementsToProcess = false;
   private GeneratesRootInputs generatesRootInputs;
 
-  public RootProcessingStep(XProcessingEnv env) {
+  RootProcessingStep(XProcessingEnv env, RootMetadataCache cache) {
     super(env);
+    this.cache = cache;
     generatesRootInputs = new GeneratesRootInputs(processingEnv());
   }
 
@@ -82,15 +85,14 @@ public final class RootProcessingStep extends BaseProcessingStep {
     XTypeElement rootElement = XElements.asTypeElement(element);
     // TODO(bcorso): Move this logic into a separate isolating processor to avoid regenerating it
     // for unrelated changes in Gradle.
-    RootType rootType = RootType.of(rootElement);
-    if (rootType.isTestRoot()) {
+    Root root = Root.create(rootElement, processingEnv());
+    if (root.isTestRoot()) {
       TestRootMetadata testRootMetadata = TestRootMetadata.of(processingEnv(), rootElement);
       if (testRootMetadata.skipTestInjectionAnnotation().isEmpty()) {
         new TestInjectorGenerator(processingEnv(), testRootMetadata).generate();
       }
     }
 
-    Root root = Root.create(rootElement, processingEnv());
     new AggregatedRootGenerator(
             rootElement,
             root.originatingRootElement(),
@@ -123,11 +125,22 @@ public final class RootProcessingStep extends BaseProcessingStep {
       if (rootsToProcess.isEmpty()) {
         return;
       }
-      // Generate an @ComponentTreeDeps for each unique component tree.
-      ComponentTreeDepsGenerator componentTreeDepsGenerator =
-          new ComponentTreeDepsGenerator(processingEnv(), getMode());
-      for (ComponentTreeDepsMetadata metadata : componentTreeDepsMetadatas(rootsToProcess)) {
-        componentTreeDepsGenerator.generate(metadata);
+      // In header compilation mode, we can skip generating @ComponentTreeDeps since the classes
+      // generated from it are only referenced within method bodies in this compilation unit, which
+      // are stripped in header jars.
+      ImmutableSet<AggregatedRootIr> rootsRequiringComponentGeneration = rootsToProcess;
+      if (isHeaderCompilation(processingEnv())) {
+        rootsRequiringComponentGeneration = ImmutableSet.of();
+      }
+
+      if (!rootsRequiringComponentGeneration.isEmpty()) {
+        // Generate an @ComponentTreeDeps for each unique component tree.
+        ComponentTreeDepsGenerator componentTreeDepsGenerator =
+            new ComponentTreeDepsGenerator(processingEnv(), getMode());
+        for (ComponentTreeDepsMetadata metadata :
+            componentTreeDepsMetadatas(rootsRequiringComponentGeneration)) {
+          componentTreeDepsGenerator.generate(metadata);
+        }
       }
 
       // Generate a sentinel for all processed roots.
@@ -170,19 +183,19 @@ public final class RootProcessingStep extends BaseProcessingStep {
             .map(DefineComponentClassesMetadata::toIr)
             .collect(toImmutableSet());
     ImmutableSet<AliasOfPropagatedDataIr> aliasOfDeps =
-        AliasOfPropagatedDataMetadata.from(processingEnv()).stream()
+        cache.getAliasOfDeps().stream()
             .map(AliasOfPropagatedDataMetadata::toIr)
             .collect(toImmutableSet());
     ImmutableSet<AggregatedDepsIr> aggregatedDeps =
-        AggregatedDepsMetadata.from(processingEnv()).stream()
+        cache.getAggregatedDeps().stream()
             .map(AggregatedDepsMetadata::toIr)
             .collect(toImmutableSet());
     ImmutableSet<AggregatedUninstallModulesIr> aggregatedUninstallModulesDeps =
-        AggregatedUninstallModulesMetadata.from(processingEnv()).stream()
+        cache.getAggregatedUninstallModulesDeps().stream()
             .map(AggregatedUninstallModulesMetadata::toIr)
             .collect(toImmutableSet());
     ImmutableSet<AggregatedEarlyEntryPointIr> aggregatedEarlyEntryPointDeps =
-        AggregatedEarlyEntryPointMetadata.from(processingEnv()).stream()
+        cache.getAggregatedEarlyEntryPointDeps().stream()
             .map(AggregatedEarlyEntryPointMetadata::toIr)
             .collect(toImmutableSet());
 
@@ -195,8 +208,6 @@ public final class RootProcessingStep extends BaseProcessingStep {
             aggregatedDeps,
             aggregatedUninstallModulesDeps,
             aggregatedEarlyEntryPointDeps);
-    return componentTreeDeps.stream()
-        .map(it -> ComponentTreeDepsMetadata.from(it, processingEnv()))
-        .collect(toImmutableSet());
+    return componentTreeDeps.stream().map(cache::getComponentTreeDeps).collect(toImmutableSet());
   }
 }

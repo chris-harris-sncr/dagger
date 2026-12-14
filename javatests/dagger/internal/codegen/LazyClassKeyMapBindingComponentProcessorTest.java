@@ -18,8 +18,9 @@ package dagger.internal.codegen;
 
 import static com.google.common.truth.TruthJUnit.assume;
 
-import androidx.room.compiler.processing.XProcessingEnv.Backend;
-import androidx.room.compiler.processing.util.Source;
+import androidx.room3.compiler.processing.XProcessingEnv.Backend;
+import androidx.room3.compiler.processing.util.CompilationResultSubject;
+import androidx.room3.compiler.processing.util.Source;
 import com.google.auto.value.processor.AutoAnnotationProcessor;
 import dagger.testing.compile.CompilerTests;
 import dagger.testing.golden.GoldenFileRule;
@@ -43,6 +44,66 @@ public class LazyClassKeyMapBindingComponentProcessorTest {
 
   public LazyClassKeyMapBindingComponentProcessorTest(CompilerMode compilerMode) {
     this.compilerMode = compilerMode;
+  }
+
+  private void assertSourceMatchesGolden(CompilationResultSubject subject, String goldenName) {
+    Source source = goldenFileRule.goldenSource(goldenName);
+    subject.generatedSource(source);
+  }
+
+  @Test
+  public void lazyClassKeyProxy() throws Exception {
+    Source keys =
+        CompilerTests.kotlinSource(
+            "Keys.kt",
+            "package test",
+            "",
+            "internal class InternalFoo",
+            "",
+            "internal class GenericFoo<T, U>",
+            "",
+            "class Outer {",
+            "  internal class NestedKey",
+            "}");
+    Source module =
+        CompilerTests.kotlinSource(
+            "MapModule.kt",
+            "package test",
+            "",
+            "import dagger.Module",
+            "import dagger.Provides",
+            "import dagger.multibindings.IntoMap",
+            "import dagger.multibindings.LazyClassKey",
+            "",
+            "@Module",
+            "object MapModule {",
+            "  @Provides",
+            "  @IntoMap",
+            "  @LazyClassKey(InternalFoo::class)",
+            "  fun provideInternalFoo(): String = \"foo\"",
+            "",
+            "  @Provides",
+            "  @IntoMap",
+            "  @LazyClassKey(GenericFoo::class)",
+            "  fun provideGenericFoo(): String = \"generic\"",
+            "",
+            "  @Provides",
+            "  @IntoMap",
+            "  @LazyClassKey(Outer.NestedKey::class)",
+            "  fun provideNestedKey(): String = \"nested\"",
+            "}");
+    CompilerTests.daggerCompiler(keys, module)
+        .withProcessingOptions(compilerMode.processorOptions())
+        .compile(
+            subject -> {
+              subject.hasErrorCount(0);
+              assertSourceMatchesGolden(
+                  subject, "test/MapModule_ProvideInternalFoo_LazyMapKey");
+              assertSourceMatchesGolden(
+                  subject, "test/MapModule_ProvideGenericFoo_LazyMapKey");
+              assertSourceMatchesGolden(
+                  subject, "test/MapModule_ProvideNestedKey_LazyMapKey");
+            });
   }
 
   @Test
@@ -130,18 +191,16 @@ public class LazyClassKeyMapBindingComponentProcessorTest {
         .withProcessingOptions(compilerMode.processorOptions())
         .withAdditionalJavacProcessors(new AutoAnnotationProcessor())
         .compile(
-          subject -> {
-              // TODO(b/264464791): There is no AutoAnnotationProcessor for KSP.
+            subject -> {
+              // TODO(b/264464791): There is no AutoAnnotationProcessor for KSP when generating
+              // Java.
               assume().that(CompilerTests.backend(subject)).isNotEqualTo(Backend.KSP);
               subject.hasErrorCount(0);
               subject.generatedSource(goldenFileRule.goldenSource("test/DaggerTestComponent"));
-              subject.generatedSource(
-                  goldenFileRule.goldenSource(
-                      "mapkeys.MapModule_ComplexKeyWithInaccessibleAnnotationValueMapKey"));
-              subject.generatedSource(
-                  goldenFileRule.goldenSource("mapkeys.MapModule_ClassKeyMapKey"));
-            }
-        );
+              assertSourceMatchesGolden(
+                  subject, "mapkeys/MapModule_ComplexKeyWithInaccessibleAnnotationValueMapKey");
+              assertSourceMatchesGolden(subject, "mapkeys/MapModule_ClassKey_LazyMapKey");
+            });
   }
 
   @Test
@@ -309,6 +368,40 @@ public class LazyClassKeyMapBindingComponentProcessorTest {
                       "META-INF/proguard/test_FooKeyModule_LazyClassKeys.pro")
                   .isEqualTo("-keep,allowobfuscation,allowshrinking class test.FooKey");
             });
+  }
+
+  @Test
+  public void testProguardFile_nestedKey() throws Exception {
+    Source outerClass =
+        CompilerTests.javaSource(
+            "test.OuterClass",
+            "package test;",
+            "",
+            "import dagger.Module;",
+            "import dagger.Provides;",
+            "import dagger.multibindings.LazyClassKey;",
+            "import dagger.multibindings.IntoMap;",
+            "",
+            "public interface OuterClass {",
+            "  interface FooKey {}",
+            "",
+            "  @Module",
+            "  public interface FooKeyModule {",
+            "    @Provides",
+            "    @IntoMap",
+            "    @LazyClassKey(FooKey.class)",
+            "    static String provideString() { return \"\"; }",
+            "  }",
+            "}");
+    CompilerTests.daggerCompiler(outerClass)
+        .withProcessingOptions(compilerMode.processorOptions())
+        .compile(subject -> {
+          subject.hasErrorCount(0);
+          subject
+              .generatedTextResourceFileWithPath(
+                  "META-INF/proguard/test_OuterClass_FooKeyModule_LazyClassKeys.pro")
+              .isEqualTo("-keep,allowobfuscation,allowshrinking class test.OuterClass$FooKey");
+        });
   }
 
   @Test

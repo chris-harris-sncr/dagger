@@ -19,7 +19,8 @@ package dagger.internal.codegen;
 
 import static java.lang.annotation.RetentionPolicy.RUNTIME;
 
-import androidx.room.compiler.processing.util.Source;
+import androidx.room3.compiler.processing.util.CompilationResultSubject;
+import androidx.room3.compiler.processing.util.Source;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.util.concurrent.ListenableFuture;
@@ -414,8 +415,67 @@ public class ProducerModuleFactoryGeneratorTest {
         .compile(
             subject -> {
               subject.hasErrorCount(0);
-              subject.generatedSource(
-                  goldenFileRule.goldenSource("test/TestModule_ProduceStringFactory"));
+              assertSourceMatchesGolden(subject, "test/TestModule_ProduceStringFactory");
+            });
+  }
+
+  @Test public void singleProducesMethodSingleArgsFuture() {
+    Source moduleFile =
+        CompilerTests.javaSource(
+            "test.TestModule",
+            "package test;",
+            "",
+            "import com.google.common.util.concurrent.ListenableFuture;",
+            "import dagger.producers.ProducerModule;",
+            "import dagger.producers.Produces;",
+            "",
+            "@ProducerModule",
+            "final class TestModule {",
+            "  @Produces ListenableFuture<String> produceString(Integer i) {",
+            "    return null;",
+            "  }",
+            "",
+            "  @Produces ListenableFuture<Integer> produceInt() {",
+            "    return null;",
+            "  }",
+            "}");
+    daggerCompiler(moduleFile)
+        .compile(
+            subject -> {
+              subject.hasErrorCount(0);
+              assertSourceMatchesGolden(subject, "test/TestModule_ProduceStringFactory");
+            });
+  }
+
+  @Test public void singleProducesMethodMultipleArgsFuture() {
+    Source moduleFile =
+        CompilerTests.javaSource(
+            "test.TestModule",
+            "package test;",
+            "",
+            "import com.google.common.util.concurrent.ListenableFuture;",
+            "import dagger.producers.ProducerModule;",
+            "import dagger.producers.Produces;",
+            "",
+            "@ProducerModule",
+            "final class TestModule {",
+            "  @Produces ListenableFuture<String> produceString(Integer i, Long l) {",
+            "    return null;",
+            "  }",
+            "",
+            "  @Produces ListenableFuture<Integer> produceInt() {",
+            "    return null;",
+            "  }",
+            "",
+            "  @Produces ListenableFuture<Long> produceLong() {",
+            "    return null;",
+            "  }",
+            "}");
+    daggerCompiler(moduleFile)
+        .compile(
+            subject -> {
+              subject.hasErrorCount(0);
+              assertSourceMatchesGolden(subject, "test/TestModule_ProduceStringFactory");
             });
   }
 
@@ -438,12 +498,15 @@ public class ProducerModuleFactoryGeneratorTest {
             "  }",
             "}");
     daggerCompiler(moduleFile)
-        .withProcessingOptions(ImmutableMap.of("dagger.writeProducerNameInToken", "ENABLED"))
+        .withProcessingOptions(
+            ImmutableMap.<String, String>builder()
+                .putAll(compilerMode.processorOptions())
+                .put("dagger.writeProducerNameInToken", "ENABLED")
+                .buildOrThrow())
         .compile(
             subject -> {
               subject.hasErrorCount(0);
-              subject.generatedSource(
-                  goldenFileRule.goldenSource("test/TestModule_ProduceStringFactory"));
+              assertSourceMatchesGolden(subject, "test/TestModule_ProduceStringFactory");
             });
   }
 
@@ -473,6 +536,72 @@ public class ProducerModuleFactoryGeneratorTest {
         .hasError(
             "Dagger does not support injecting Provider<T>, Lazy<T>, Producer<T>, or Produced<T> "
                 + "when T is a wildcard type such as ? extends java.lang.Number");
+  }
+
+  @Test
+  public void parameterizedProducerModule_withPackagePrivateCyclicRecursiveBounds() {
+    Source moduleFile =
+        CompilerTests.javaSource(
+            "test.ParameterizedModule",
+            "package test;",
+            "",
+            "import com.google.common.util.concurrent.ListenableFuture;",
+            "import dagger.producers.ProducerModule;",
+            "import dagger.producers.Produces;",
+            "import java.util.List;",
+            "",
+            "@ProducerModule",
+            "abstract class ParameterizedModule<T extends Bar<T>> {",
+            "  @Produces ListenableFuture<List<T>> produceListT(T t) {",
+            "    return null;",
+            "  }",
+            "}");
+    Source packagePrivateBar =
+        CompilerTests.javaSource("test.Bar", "package test;", "", "interface Bar<T> {}");
+    daggerCompiler(moduleFile, packagePrivateBar)
+        .compile(subject -> {
+          subject.hasErrorCount(0);
+          assertSourceMatchesGolden(subject, "test/ParameterizedModule_ProduceListTFactory");
+        });
+  }
+
+  @Test
+  public void parameterizedProducerModule_withFrameworkDependencies() {
+    Source moduleFile =
+        CompilerTests.javaSource(
+            "test.ParameterizedModule",
+            "package test;",
+            "",
+            "import com.google.common.util.concurrent.ListenableFuture;",
+            "import dagger.Lazy;",
+            "import dagger.producers.Producer;",
+            "import dagger.producers.ProducerModule;",
+            "import dagger.producers.Produces;",
+            "import java.util.List;",
+            "import javax.inject.Provider;",
+            "",
+            "@ProducerModule",
+            "abstract class ParameterizedModule<T> {",
+            "  @Produces",
+            "  ListenableFuture<List<T>> produceListT(",
+            "      Producer<T> tProducer,",
+            "      Provider<T> tProvider,",
+            "      Lazy<T> tLazy,",
+            "      Provider<Lazy<T>> tProviderOfLazy) {",
+            "    return null;",
+            "  }",
+            "}");
+    daggerCompiler(moduleFile)
+        .compile(
+            subject -> {
+              subject.hasErrorCount(0);
+              assertSourceMatchesGolden(subject, "test/ParameterizedModule_ProduceListTFactory");
+            });
+  }
+
+  private void assertSourceMatchesGolden(CompilationResultSubject subject, String goldenName) {
+    Source source = goldenFileRule.goldenSource(goldenName);
+    subject.generatedSource(source);
   }
 
   @Qualifier

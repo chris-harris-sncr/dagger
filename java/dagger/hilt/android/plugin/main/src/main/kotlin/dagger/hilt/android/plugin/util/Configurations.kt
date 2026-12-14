@@ -16,18 +16,30 @@
 
 package dagger.hilt.android.plugin.util
 
-@Suppress("DEPRECATION") // Older variant API is deprecated
-internal fun getKaptConfigName(variant: com.android.build.gradle.api.BaseVariant)
-  = getConfigName(variant, "kapt")
+import com.android.build.api.variant.AndroidTest
+import com.android.build.api.variant.Component
+import com.android.build.api.variant.KotlinMultiplatformAndroidVariant
+import com.android.build.api.variant.UnitTest
 
-@Suppress("DEPRECATION") // Older variant API is deprecated
-internal fun getKspConfigName(variant: com.android.build.gradle.api.BaseVariant)
-  = getConfigName(variant, "ksp")
+internal fun getKaptConfigName(variant: Component) = getConfigName(variant, "kapt")
 
-@Suppress("DEPRECATION") // Older variant API is deprecated
+internal fun getKspConfigName(variant: Component, isKmpProject: Boolean = false): String {
+  if (isKmpProject) {
+    // KSP names the main KMP Android configuration `kspAndroid` rather than `kspAndroidMain`.
+    // https://github.com/google/ksp#kotlin-multiplatform-kmp
+    return if (variant is KotlinMultiplatformAndroidVariant) {
+      "kspAndroid"
+    } else {
+      "ksp${variant.name.capitalize()}"
+    }
+  }
+  return getConfigName(variant, "ksp")
+}
+
 internal fun getConfigName(
-  variant: com.android.build.gradle.api.BaseVariant,
-  prefix: String
+  variant: Component,
+  prefix: String? = null,
+  isKmpProject: Boolean = false,
 ): String {
   // Config names don't follow the usual task name conventions:
   // <Variant Name>   -> <Config Name>
@@ -36,12 +48,21 @@ internal fun getConfigName(
   // debugUnitTest    -> <prefix>TestDebug
   // release          -> <prefix>Release
   // releaseUnitTest  -> <prefix>TestRelease
-  return when (variant) {
-    is com.android.build.gradle.api.TestVariant ->
-      "${prefix}AndroidTest${variant.name.substringBeforeLast("AndroidTest").capitalize()}"
-    is com.android.build.gradle.api.UnitTestVariant ->
-      "${prefix}Test${variant.name.substringBeforeLast("UnitTest").capitalize()}"
-    else ->
-      "${prefix}${variant.name.capitalize()}"
+  //
+  // In KMP Android library projects, variant names already match the configuration names
+  // (KSP main configuration is handled separately in getKspConfigName):
+  // androidMain       -> <prefix>AndroidMain
+  // androidHostTest   -> <prefix>AndroidHostTest
+  // androidDeviceTest -> <prefix>AndroidDeviceTest
+  return if (isKmpProject) {
+    variant.name
+  } else {
+    when (variant) {
+      is AndroidTest -> "androidTest${variant.name.substringBeforeLast("AndroidTest").capitalize()}"
+      is UnitTest -> "test${variant.name.substringBeforeLast("UnitTest").capitalize()}"
+      else -> variant.name
+    }
+  }.let { name ->
+    prefix?.let { "$prefix${name.capitalize()}" } ?: name
   }
 }

@@ -16,7 +16,9 @@
 
 package dagger.internal.codegen.compileroption;
 
-import androidx.room.compiler.processing.XTypeElement;
+import androidx.room3.compiler.processing.XProcessingEnv;
+import androidx.room3.compiler.processing.XTypeElement;
+import com.google.common.base.Ascii;
 import javax.tools.Diagnostic;
 
 /** A collection of options that dictate how the compiler will run. */
@@ -83,8 +85,6 @@ public abstract class CompilerOptions {
    */
   public abstract boolean pluginsVisitFullBindingGraphs(XTypeElement element);
 
-  public abstract Diagnostic.Kind moduleHasDifferentScopesDiagnosticKind();
-
   public abstract ValidationType explicitBindingConflictsWithInjectValidationType();
 
   public abstract boolean experimentalDaggerErrorMessages();
@@ -143,6 +143,29 @@ public abstract class CompilerOptions {
   }
 
   /**
+   * Each switch size is fixed at 100 cases each and put in its own method.
+   *
+   * <p>This balances trade-offs between compile-time / bytecode overhead and Android runtime AOT
+   * compilation:
+   *
+   * <ul>
+   *   <li><b>Upper bound</b>: Large switch methods risk hitting the "huge" method size limit for
+   *       Android that prevents AOT compilation in some versions of Android (b/77652521, generally
+   *       around 1500 cases). Additionally, ART decides whether to AOT compile a method based on
+   *       whether the path is "hot" at runtime; keeping switch methods reasonably small ensures that
+   *       a single hot case does not force ART to compile a disproportionately large method and
+   *       consume extra runtime memory.
+   *   <li><b>Lower bound</b>: Making the number too small results in many small helper methods,
+   *       which increases classfile / bytecode size, constant pool overhead, DEX method count, and
+   *       javac attribution time (b/549228393).
+   * </ul>
+   */
+  // TODO(bcorso): Include a proguard_spec in the Dagger library to prevent inlining these methods?
+  public int casesPerSwitchingProviderSwitch() {
+    return 100;
+  }
+
+  /**
    * This option enables a fix to an issue where Dagger previously would erroneously allow
    * multibinding contributions in a component to have dependencies on child components. This will
    * eventually become the default and enforced.
@@ -157,4 +180,53 @@ public abstract class CompilerOptions {
    * for {@code Foo<? extends Bar>} and {@code Foo<Bar>} would result in a duplicate binding error.
    */
   public abstract boolean ignoreProvisionKeyWildcards();
+
+  /**
+   * Returns {@code true} if Dagger should enforce strict duplicate detection of multibinding
+   * contributions across parent and child component boundaries.
+   *
+   * <p>When this option is disabled (returns {@code false}), Dagger preserves the legacy lenient
+   * behavior, allowing duplicate multibinding contributions across component boundaries. When
+   * enabled (returns {@code true}), Dagger enforces strict duplicate detection across component
+   * boundaries at compile time (for Maps) and runtime (for Sets).
+   */
+  public abstract boolean mapMultibindingDuplicateDetectionFix();
+
+  /**
+   * Returns {@code true} if Dagger should also look for nullable type annotations.
+   *
+   * Note that when disabled, Dagger doesn't disallow usage of nullable type annotations. Instead,
+   * the behavior is simply that Dagger does not look for them, so types marked with nullable type
+   * annotations may appear to be non-nullable.
+   */
+  public abstract boolean nullableTypeAnnotations();
+
+  /**
+   * Returns {@code true} if strict validation for @AssistedInject and @AssistedFactory is enabled.
+   *
+   * <p>If enabled, Dagger will fail compilation if these annotations are used in a library module
+   * that did not run the Dagger annotation processor.
+   */
+  public abstract boolean strictAssistedInjectValidation();
+
+  /**
+   * Returns {@code true} if Dagger should also look for nullable type annotations.
+   *
+   * @deprecated use {@link CompilerOptions#nullableTypeAnnotations()}. This method should only be
+   *     used for legacy code which requires accessing this flag from static methods that don't
+   *     easily have access to an instance of {@link CompilerOptions}.
+   */
+  @Deprecated
+  public static boolean nullableTypeAnnotations(XProcessingEnv processingEnv) {
+    String optionName =
+        ProcessingEnvironmentCompilerOptions.Feature.NULLABLE_TYPE_ANNOTATIONS.toString();
+    String defaultValue =
+        ProcessingEnvironmentCompilerOptions.Feature.NULLABLE_TYPE_ANNOTATIONS
+            .defaultValue().name();
+    String optionValue =
+        processingEnv.getOptions().containsKey(optionName)
+            ? processingEnv.getOptions().get(optionName)
+            : defaultValue;
+    return Ascii.equalsIgnoreCase(optionValue, FeatureStatus.ENABLED.name());
+  }
 }

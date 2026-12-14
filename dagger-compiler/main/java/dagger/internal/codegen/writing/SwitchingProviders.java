@@ -20,24 +20,25 @@ import static com.google.common.base.Preconditions.checkNotNull;
 import static com.google.common.collect.Iterables.getLast;
 import static com.google.common.collect.Iterables.getOnlyElement;
 import static dagger.internal.codegen.extension.DaggerStreams.toImmutableList;
+import static dagger.internal.codegen.xprocessing.NullableTypeNames.appendTypeUseNullable;
 import static dagger.internal.codegen.xprocessing.XAnnotationSpecs.Suppression.UNCHECKED;
 import static dagger.internal.codegen.xprocessing.XAnnotationSpecs.suppressWarnings;
 import static dagger.internal.codegen.xprocessing.XCodeBlocks.concat;
 import static dagger.internal.codegen.xprocessing.XCodeBlocks.toParametersCodeBlock;
 import static dagger.internal.codegen.xprocessing.XFunSpecs.constructorBuilder;
 import static dagger.internal.codegen.xprocessing.XFunSpecs.methodBuilder;
-import static dagger.internal.codegen.xprocessing.XTypeNames.daggerProviderOf;
 import static javax.lang.model.element.Modifier.FINAL;
 import static javax.lang.model.element.Modifier.PRIVATE;
 import static javax.lang.model.element.Modifier.PUBLIC;
 import static javax.lang.model.element.Modifier.STATIC;
 
-import androidx.room.compiler.codegen.XClassName;
-import androidx.room.compiler.codegen.XCodeBlock;
-import androidx.room.compiler.codegen.XFunSpec;
-import androidx.room.compiler.codegen.XTypeName;
-import androidx.room.compiler.codegen.XTypeSpec;
-import androidx.room.compiler.processing.XProcessingEnv;
+import androidx.room3.compiler.codegen.XAnnotationSpec;
+import androidx.room3.compiler.codegen.XClassName;
+import androidx.room3.compiler.codegen.XCodeBlock;
+import androidx.room3.compiler.codegen.XFunSpec;
+import androidx.room3.compiler.codegen.XPropertySpec;
+import androidx.room3.compiler.codegen.XTypeName;
+import androidx.room3.compiler.codegen.XTypeSpec;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.Lists;
 import dagger.internal.codegen.binding.ContributionBinding;
@@ -47,7 +48,6 @@ import dagger.internal.codegen.model.Key;
 import dagger.internal.codegen.writing.ComponentImplementation.ShardImplementation;
 import dagger.internal.codegen.writing.FrameworkFieldInitializer.FrameworkInstanceCreationExpression;
 import dagger.internal.codegen.xprocessing.XFunSpecs;
-import dagger.internal.codegen.xprocessing.XProcessingEnvs;
 import dagger.internal.codegen.xprocessing.XPropertySpecs;
 import dagger.internal.codegen.xprocessing.XTypeNames;
 import dagger.internal.codegen.xprocessing.XTypeSpecs;
@@ -65,36 +65,31 @@ import java.util.stream.Stream;
  */
 final class SwitchingProviders {
   /**
-   * Each switch size is fixed at 100 cases each and put in its own method. This is to limit the
-   * size of the methods so that we don't reach the "huge" method size limit for Android that will
-   * prevent it from being AOT compiled in some versions of Android (b/77652521). This generally
-   * starts to happen around 1500 cases, but we are choosing 100 to be safe.
-   */
-  // TODO(bcorso): Include a proguard_spec in the Dagger library to prevent inlining these methods?
-  // TODO(ronshapiro): Consider making this configurable via a flag.
-  private static final int MAX_CASES_PER_SWITCH = 100;
-
-  private static final long MAX_CASES_PER_CLASS = MAX_CASES_PER_SWITCH * MAX_CASES_PER_SWITCH;
-  private static final XTypeName typeVariable = XTypeNames.getTypeVariableName("T");
-
-  /**
    * Maps a {@link Key} to an instance of a {@link SwitchingProviderBuilder}. Each group of {@code
-   * MAX_CASES_PER_CLASS} keys will share the same instance.
+   * maxCasesPerClass} keys will share the same instance.
    */
   private final Map<Key, SwitchingProviderBuilder> switchingProviderBuilders =
       new LinkedHashMap<>();
 
   private final ShardImplementation shardImplementation;
   private final CompilerOptions compilerOptions;
-  private final XProcessingEnv processingEnv;
+  private final XTypeName typeVariable;
+  private final int maxCasesPerSwitch;
+  private final long maxCasesPerClass;
 
-  SwitchingProviders(
-      ShardImplementation shardImplementation,
-      CompilerOptions compilerOptions,
-      XProcessingEnv processingEnv) {
+  SwitchingProviders(ShardImplementation shardImplementation, CompilerOptions compilerOptions) {
     this.shardImplementation = checkNotNull(shardImplementation);
     this.compilerOptions = checkNotNull(compilerOptions);
-    this.processingEnv = checkNotNull(processingEnv);
+    this.maxCasesPerSwitch = compilerOptions.casesPerSwitchingProviderSwitch();
+    this.maxCasesPerClass = (long) maxCasesPerSwitch * maxCasesPerSwitch;
+    this.typeVariable =
+        XTypeName.getTypeVariableName(
+            "T",
+            ImmutableList.of(
+                appendTypeUseNullable(
+                    XTypeName.ANY_OBJECT,
+                    XAnnotationSpec.of(XTypeNames.JSPECIFY_NULLABLE),
+                    compilerOptions)));
   }
 
   /** Returns the framework instance creation expression for an inner switching provider class. */
@@ -111,8 +106,8 @@ final class SwitchingProviders {
   }
 
   private SwitchingProviderBuilder getSwitchingProviderBuilder() {
-    if (switchingProviderBuilders.size() % MAX_CASES_PER_CLASS == 0) {
-      String name = shardImplementation.getUniqueClassName("SwitchingProvider");
+    if (switchingProviderBuilders.size() % maxCasesPerClass == 0) {
+      String name = shardImplementation.getUniqueClassName("SwitchingProviderImpl");
       SwitchingProviderBuilder switchingProviderBuilder =
           new SwitchingProviderBuilder(shardImplementation.name().nestedClass(name));
       shardImplementation.addTypeSupplier(switchingProviderBuilder::build);
@@ -128,6 +123,7 @@ final class SwitchingProviders {
     private final Map<Integer, XCodeBlock> switchCases = new TreeMap<>();
     private final Map<Key, Integer> switchIds = new HashMap<>();
     private final XClassName switchingProviderType;
+    private XPropertySpec sharedSwitchingProviderProperty;
 
     SwitchingProviderBuilder(XClassName switchingProviderType) {
       this.switchingProviderType = checkNotNull(switchingProviderType);
@@ -142,32 +138,62 @@ final class SwitchingProviders {
         switchCases.put(
             switchId, createSwitchCaseCodeBlock(key, unscopedInstanceRequestRepresentation));
       }
-      return XCodeBlock.of(
-          "new %T<%L>(%L, %L)",
-          switchingProviderType,
-          maybeTypeParameter(binding),
-          shardImplementation.componentFieldsByImplementation().values().stream()
-              .map(field -> XCodeBlock.of("%N", field))
-              .collect(toParametersCodeBlock()),
-          switchIds.get(key));
+      int id = switchIds.get(key);
+
+      if (isWrapped(binding)) {
+        return XCodeBlock.of(
+            "%T.provider(%N, %L)",
+            switchingProviderWrapper(binding),
+            getOrCreateSharedSwitchingProvider(),
+            id);
+      } else {
+        return XCodeBlock.of(
+            "new %T<>(%L, %L)", switchingProviderType, getComponentFieldsCodeBlock(), id);
+      }
     }
 
-    private XCodeBlock maybeTypeParameter(ContributionBinding binding) {
-      // Add the type parameter explicitly when the binding is scoped because Java can't
-      // resolve the type when wrapped. For example, the following will error:
-      //   fooProvider = DoubleCheck.provider(new SwitchingProvider<>(1));
-      return (binding.scope().isPresent()
-              || binding.kind().equals(BindingKind.ASSISTED_FACTORY)
-              || XProcessingEnvs.isPreJava8SourceVersion(processingEnv))
-          ? XCodeBlock.of("%T", shardImplementation.accessibleTypeName(binding.contributedType()))
-          : XCodeBlock.of("");
+    private XPropertySpec getOrCreateSharedSwitchingProvider() {
+      if (sharedSwitchingProviderProperty == null) {
+        String fieldName = shardImplementation.getUniqueFieldName("sharedSwitchingProvider");
+        XCodeBlock args = XCodeBlock.of("%L, -1", getComponentFieldsCodeBlock());
+        sharedSwitchingProviderProperty =
+            XPropertySpecs.builder(
+                    fieldName, switchingProviderType.parametrizedBy(XTypeName.ANY_OBJECT))
+                .addModifiers(PRIVATE)
+                .build();
+        shardImplementation.addField(
+            ComponentImplementation.FieldSpecKind.FRAMEWORK_FIELD, sharedSwitchingProviderProperty);
+        shardImplementation.addInitialization(
+            XCodeBlock.of(
+                "this.%N = new %T<>(%L);",
+                sharedSwitchingProviderProperty,
+                switchingProviderType,
+                args));
+      }
+      return sharedSwitchingProviderProperty;
+    }
+
+    private XClassName switchingProviderWrapper(ContributionBinding binding) {
+      return binding.scope().isPresent() && !binding.scope().get().isReusable()
+          ? XTypeNames.DOUBLE_CHECK_SWITCHING_PROVIDER
+          : XTypeNames.SINGLE_CHECK_SWITCHING_PROVIDER;
+    }
+
+    private boolean isWrapped(ContributionBinding binding) {
+      return binding.scope().isPresent() || binding.kind().equals(BindingKind.ASSISTED_FACTORY);
+    }
+
+    private XCodeBlock getComponentFieldsCodeBlock() {
+      return shardImplementation.componentFieldsByImplementation().values().stream()
+          .map(field -> XCodeBlock.of("%N", field))
+          .collect(toParametersCodeBlock());
     }
 
     private XCodeBlock createSwitchCaseCodeBlock(
         Key key, RequestRepresentation unscopedInstanceRequestRepresentation) {
       // TODO(bcorso): Try to delay calling getDependencyExpression() until we are writing out the
       // SwitchingProvider because calling it here makes FrameworkFieldInitializer think there's a
-      // cycle when initializing SwitchingProviders which adds an uncessary DelegateFactory.
+      // cycle when initializing SwitchingProviders which adds an unnecessary DelegateFactory.
       XCodeBlock instanceCodeBlock =
           unscopedInstanceRequestRepresentation
               .getDependencyExpression(switchingProviderType)
@@ -186,7 +212,8 @@ final class SwitchingProviders {
           XTypeSpecs.classBuilder(switchingProviderType)
               .addModifiers(PRIVATE, FINAL, STATIC)
               .addTypeVariable(typeVariable)
-              .addSuperinterface(daggerProviderOf(typeVariable))
+              .addSuperinterface(XTypeNames.SWITCHING_PROVIDER.parametrizedBy(typeVariable))
+              .addSuperinterface(XTypeNames.DAGGER_PROVIDER.parametrizedBy(typeVariable))
               .addFunctions(getMethods());
 
       // The SwitchingProvider constructor lists all component parameters first and switch id last.
@@ -197,7 +224,8 @@ final class SwitchingProviders {
           .forEach(
               field -> {
                 builder.addProperty(field);
-                constructor.addParameter(field.getName(), field.getType()); // SUPPRESS_GET_NAME_CHECK
+                constructor.addParameter(
+                    field.getName(), field.getType()); // SUPPRESS_GET_NAME_CHECK
                 constructor.addStatement("this.%1N = %1N", field);
               });
 
@@ -206,16 +234,30 @@ final class SwitchingProviders {
 
     private ImmutableList<XFunSpec> getMethods() {
       ImmutableList<XCodeBlock> switchCodeBlockPartitions = switchCodeBlockPartitions();
+      ImmutableList.Builder<XFunSpec> getMethods = ImmutableList.builder();
+
+      // Add the no-arg get() method for Provider interface
+      getMethods.add(
+          methodBuilder("get")
+              .isOverride(true)
+              .addModifiers(PUBLIC)
+              .returns(typeVariable)
+              .addStatement("return get(id)")
+              .build());
+
       if (switchCodeBlockPartitions.size() == 1) {
-        // The case amount does not exceed MAX_CASES_PER_SWITCH, so no need for extra get methods.
-        return ImmutableList.of(
-            methodBuilder("get")
-                .isOverride(true)
-                .addModifiers(PUBLIC)
-                .addAnnotation(suppressWarnings(UNCHECKED))
-                .returns(typeVariable)
-                .addCode(getOnlyElement(switchCodeBlockPartitions))
-                .build());
+        // The case amount does not exceed maxCasesPerSwitch, so no need for extra get methods.
+        return getMethods
+            .add(
+                methodBuilder("get")
+                    .isOverride(true)
+                    .addModifiers(PUBLIC)
+                    .addParameter("id", XTypeName.PRIMITIVE_INT)
+                    .addAnnotation(suppressWarnings(UNCHECKED))
+                    .returns(typeVariable)
+                    .addCode(getOnlyElement(switchCodeBlockPartitions))
+                    .build())
+            .build();
       }
 
       // This is the main public "get" method that will route to private getter methods.
@@ -223,20 +265,21 @@ final class SwitchingProviders {
           methodBuilder("get")
               .isOverride(true)
               .addModifiers(PUBLIC)
+              .addParameter("id", XTypeName.PRIMITIVE_INT)
               .returns(typeVariable)
-              .beginControlFlow("switch (id / %L)", MAX_CASES_PER_SWITCH);
+              .beginControlFlow("switch (id / %L)", maxCasesPerSwitch);
 
-      ImmutableList.Builder<XFunSpec> getMethods = ImmutableList.builder();
       for (int i = 0; i < switchCodeBlockPartitions.size(); i++) {
         XFunSpec method =
             methodBuilder("get" + i)
                 .addModifiers(PRIVATE)
+                .addParameter("id", XTypeName.PRIMITIVE_INT)
                 .addAnnotation(suppressWarnings(UNCHECKED))
                 .returns(typeVariable)
                 .addCode(switchCodeBlockPartitions.get(i))
                 .build();
         getMethods.add(method);
-        routerMethod.addStatement("case %L: return %N()", i, method);
+        routerMethod.addStatement("case %L: return %N(id)", i, method);
       }
 
       routerMethod
@@ -248,7 +291,7 @@ final class SwitchingProviders {
     }
 
     private ImmutableList<XCodeBlock> switchCodeBlockPartitions() {
-      return Lists.partition(ImmutableList.copyOf(switchCases.values()), MAX_CASES_PER_SWITCH)
+      return Lists.partition(ImmutableList.copyOf(switchCases.values()), maxCasesPerSwitch)
           .stream()
           .map(
               partitionCases ->

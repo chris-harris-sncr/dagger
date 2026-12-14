@@ -23,10 +23,12 @@ import static dagger.internal.codegen.validation.BindingElementValidator.AllowsS
 import static dagger.internal.codegen.validation.BindingMethodValidator.Abstractness.MUST_BE_ABSTRACT;
 import static dagger.internal.codegen.validation.BindingMethodValidator.ExceptionSuperclass.NO_EXCEPTIONS;
 import static dagger.internal.codegen.xprocessing.XElements.getSimpleName;
-import static dagger.internal.codegen.xprocessing.XTypes.isWildcard;
+import static dagger.internal.codegen.xprocessing.XTypes.isEffectivelyWildcard;
+import static dagger.internal.codegen.xprocessing.XTypes.requireInvariantType;
 
-import androidx.room.compiler.processing.XMethodElement;
-import androidx.room.compiler.processing.XProcessingEnv;
+import androidx.room3.compiler.processing.XMethodElement;
+import androidx.room3.compiler.processing.XProcessingEnv;
+import androidx.room3.compiler.processing.XType;
 import com.google.common.collect.ImmutableSet;
 import dagger.internal.codegen.base.MapType;
 import dagger.internal.codegen.base.SetType;
@@ -90,30 +92,36 @@ class MultibindsMethodValidator extends BindingMethodValidator {
     private void checkMapType(MapType mapType) {
       if (mapType.isRawType()) {
         report.addError(bindingMethods("return type cannot be a raw Map type"));
-      } else if (isWildcard(mapType.keyType())) {
+      } else if (isEffectivelyWildcard(mapType.keyType())) {
         report.addError(
             bindingMethods("return type cannot use a wildcard as the Map key type."));
-      } else if (isWildcard(mapType.valueType())) {
+      } else if (isEffectivelyWildcard(mapType.valueType())) {
         report.addError(
             bindingMethods("return type cannot use a wildcard as the Map value type."));
-      } else if (isMapValueFrameworkType(mapType.valueType())) {
-        String frameworkTypeName = getSimpleName(mapType.valueType().getTypeElement());
-        report.addError(
-            bindingMethods(
-                "return type cannot use '%s' in the Map value type.", frameworkTypeName));
+      } else {
+        XType valueType = requireInvariantType(mapType.valueType());
+        if (isMapValueFrameworkType(valueType)) {
+          String frameworkTypeName = getSimpleName(valueType.getTypeElement());
+            report.addError(
+                bindingMethods(
+                    "return type cannot use '%s' in the Map value type.", frameworkTypeName));
+        }
       }
     }
 
     private void checkSetType(SetType setType) {
       if (setType.isRawType()) {
         report.addError(bindingMethods("return type cannot be a raw Set type"));
-      } else if (isWildcard(setType.elementType())) {
+      } else if (isEffectivelyWildcard(setType.elementType())) {
         report.addError(bindingMethods("return type cannot use a wildcard as the Set value type."));
-      } else if (isSetValueFrameworkType(setType.elementType())) {
-        String frameworkTypeName = getSimpleName(setType.elementType().getTypeElement());
-        report.addError(
-            bindingMethods(
-                "return type cannot use '%s' in the Set value type.", frameworkTypeName));
+      } else {
+        XType elementType = requireInvariantType(setType.elementType());
+        if (isSetValueFrameworkType(elementType)) {
+          String frameworkTypeName = getSimpleName(elementType.getTypeElement());
+          report.addError(
+              bindingMethods(
+                  "return type cannot use '%s' in the Set value type.", frameworkTypeName));
+        }
       }
     }
   }

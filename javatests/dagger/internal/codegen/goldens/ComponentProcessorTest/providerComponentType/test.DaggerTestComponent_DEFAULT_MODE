@@ -35,23 +35,19 @@ public final class DaggerTestComponent {
     }
 
     public TestComponent build() {
-      return new TestComponentImpl();
+      return new ComponentImpl();
     }
   }
 
-  private static final class TestComponentImpl implements TestComponent {
-    private final TestComponentImpl testComponentImpl = this;
+  private static final class ComponentImpl implements TestComponent {
+    private final ComponentImpl componentImpl = this;
 
     Provider<Foo> fooProvider;
 
-    TestComponentImpl() {
+    ComponentImpl() {
 
       initialize();
 
-    }
-
-    Foo foo() {
-      return new Foo(new Bar());
     }
 
     @SuppressWarnings("unchecked")
@@ -61,7 +57,7 @@ public final class DaggerTestComponent {
 
     @Override
     public SomeEntryPoint someEntryPoint() {
-      return new SomeEntryPoint(foo(), fooProvider);
+      return new SomeEntryPoint(fooProvider.get(), fooProvider);
     }
   }
 }

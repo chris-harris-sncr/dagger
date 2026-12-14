@@ -16,8 +16,8 @@
 
 package dagger.internal.codegen.binding;
 
-import static androidx.room.compiler.processing.XElementKt.isMethod;
-import static androidx.room.compiler.processing.XTypeKt.isVoid;
+import static androidx.room3.compiler.processing.XElementKt.isMethod;
+import static androidx.room3.compiler.processing.XTypeKt.isVoid;
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.base.Preconditions.checkNotNull;
 import static com.google.common.base.Preconditions.checkState;
@@ -33,19 +33,20 @@ import static dagger.internal.codegen.binding.ConfigurationAnnotations.enclosedA
 import static dagger.internal.codegen.binding.ConfigurationAnnotations.isSubcomponentCreator;
 import static dagger.internal.codegen.extension.DaggerStreams.toImmutableMap;
 import static dagger.internal.codegen.extension.DaggerStreams.toImmutableSet;
+import static dagger.internal.codegen.xprocessing.Accessibility.isElementAccessibleFrom;
 import static dagger.internal.codegen.xprocessing.XElements.getSimpleName;
 import static dagger.internal.codegen.xprocessing.XElements.hasAnyAnnotation;
 import static dagger.internal.codegen.xprocessing.XTypeElements.getAllUnimplementedMethods;
 import static dagger.internal.codegen.xprocessing.XTypeNames.isFutureType;
 import static dagger.internal.codegen.xprocessing.XTypes.isDeclared;
 
-import androidx.room.compiler.codegen.XTypeName;
-import androidx.room.compiler.processing.XElement;
-import androidx.room.compiler.processing.XMethodElement;
-import androidx.room.compiler.processing.XMethodType;
-import androidx.room.compiler.processing.XProcessingEnv;
-import androidx.room.compiler.processing.XType;
-import androidx.room.compiler.processing.XTypeElement;
+import androidx.room3.compiler.codegen.XTypeName;
+import androidx.room3.compiler.processing.XElement;
+import androidx.room3.compiler.processing.XMethodElement;
+import androidx.room3.compiler.processing.XMethodType;
+import androidx.room3.compiler.processing.XProcessingEnv;
+import androidx.room3.compiler.processing.XType;
+import androidx.room3.compiler.processing.XTypeElement;
 import com.google.auto.value.AutoValue;
 import com.google.auto.value.extension.memoized.Memoized;
 import com.google.common.base.Supplier;
@@ -167,6 +168,31 @@ public abstract class ComponentDescriptor {
             moduleTypes().stream()
                 .filter(dep -> !dep.isAbstract())
                 .map(module -> ComponentRequirement.forModule(module.getType())),
+            dependencies().stream())
+        .collect(toImmutableSet());
+  }
+
+  /**
+   * Returns the {@link ComponentRequirement}s that should have setter methods on the generated
+   * {@code Builder} for a root component without a user-defined {@link #creatorDescriptor()}.
+   */
+  @Memoized
+  public ImmutableSet<ComponentRequirement> generatedBuilderRequirements() {
+    checkState(!isSubcomponent());
+    checkState(!creatorDescriptor().isPresent());
+    String componentPackage = typeElement().asClassName().getPackageName();
+    return Stream.concat(
+            moduleTypes().stream()
+                .filter(module -> !module.isAbstract())
+                .map(module -> ComponentRequirement.forModule(module.getType()))
+                // Prune out module requirements that don't require a module instance.
+                .filter(ComponentRequirement::requiresModuleInstance)
+                // Prune out inaccessible modules unless they require a passed instance
+                // (e.g., an internal module from a Kotlin friend library).
+                .filter(
+                    requirement ->
+                        isElementAccessibleFrom(requirement.typeElement(), componentPackage)
+                            || requirement.requiresAPassedInstance()),
             dependencies().stream())
         .collect(toImmutableSet());
   }

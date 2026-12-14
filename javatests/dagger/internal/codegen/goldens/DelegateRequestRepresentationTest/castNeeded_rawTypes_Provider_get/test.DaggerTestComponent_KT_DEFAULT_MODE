@@ -38,19 +38,19 @@ final class DaggerTestComponent {
     }
 
     public TestComponent build() {
-      return new TestComponentImpl();
+      return new ComponentImpl();
     }
   }
 
-  private static final class TestComponentImpl implements TestComponent {
-    private final TestComponentImpl testComponentImpl = this;
+  private static final class ComponentImpl implements TestComponent {
+    private final ComponentImpl componentImpl = this;
 
     /**
      * {@code Provider<other.Subtype>}
      */
     Provider<?> subtypeProvider;
 
-    TestComponentImpl() {
+    ComponentImpl() {
 
       initialize();
 
@@ -63,7 +63,7 @@ final class DaggerTestComponent {
 
     @Override
     public Supertype supertype() {
-      return (Supertype) ((Object) (subtypeProvider.get()));
+      return (Supertype) ((Object) ((Supertype) (subtypeProvider.get())));
     }
   }
 }

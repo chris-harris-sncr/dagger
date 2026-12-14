@@ -19,21 +19,23 @@ package dagger.internal.codegen.processingstep;
 import static dagger.internal.codegen.extension.DaggerCollectors.toOptional;
 import static dagger.internal.codegen.extension.DaggerStreams.toImmutableSet;
 
-import androidx.room.compiler.codegen.XClassName;
-import androidx.room.compiler.processing.XElement;
-import androidx.room.compiler.processing.XMethodElement;
-import androidx.room.compiler.processing.XProcessingEnv;
-import androidx.room.compiler.processing.XTypeElement;
-import com.google.auto.common.BasicAnnotationProcessor.ProcessingStep;
+import androidx.room3.compiler.codegen.XClassName;
+import androidx.room3.compiler.processing.XElement;
+import androidx.room3.compiler.processing.XMethodElement;
+import androidx.room3.compiler.processing.XProcessingEnv;
+import androidx.room3.compiler.processing.XTypeElement;
 import com.google.common.collect.ImmutableSet;
-import com.google.common.collect.Sets;
 import dagger.internal.codegen.base.SourceFileGenerator;
+import dagger.internal.codegen.base.ValidationReport;
 import dagger.internal.codegen.binding.BindingFactory;
+import dagger.internal.codegen.binding.BindingGraph;
+import dagger.internal.codegen.binding.BindingGraphFactory;
+import dagger.internal.codegen.binding.ComponentDescriptor;
 import dagger.internal.codegen.binding.ContributionBinding;
 import dagger.internal.codegen.binding.DelegateDeclaration;
 import dagger.internal.codegen.binding.ProductionBinding;
+import dagger.internal.codegen.validation.BindingGraphValidator;
 import dagger.internal.codegen.validation.ModuleValidator;
-import dagger.internal.codegen.validation.ValidationReport;
 import dagger.internal.codegen.writing.InaccessibleMapKeyProxyGenerator;
 import dagger.internal.codegen.writing.ModuleGenerator;
 import dagger.internal.codegen.xprocessing.XTypeNames;
@@ -53,7 +55,9 @@ final class ModuleProcessingStep extends TypeCheckingProcessingStep<XTypeElement
   private final SourceFileGenerator<XTypeElement> moduleConstructorProxyGenerator;
   private final InaccessibleMapKeyProxyGenerator inaccessibleMapKeyProxyGenerator;
   private final DelegateDeclaration.Factory delegateDeclarationFactory;
-  private final Set<XTypeElement> processedModuleElements = Sets.newLinkedHashSet();
+  private final ComponentDescriptor.Factory componentDescriptorFactory;
+  private final BindingGraphFactory bindingGraphFactory;
+  private final BindingGraphValidator bindingGraphValidator;
 
   @Inject
   ModuleProcessingStep(
@@ -63,7 +67,10 @@ final class ModuleProcessingStep extends TypeCheckingProcessingStep<XTypeElement
       SourceFileGenerator<ProductionBinding> producerFactoryGenerator,
       @ModuleGenerator SourceFileGenerator<XTypeElement> moduleConstructorProxyGenerator,
       InaccessibleMapKeyProxyGenerator inaccessibleMapKeyProxyGenerator,
-      DelegateDeclaration.Factory delegateDeclarationFactory) {
+      DelegateDeclaration.Factory delegateDeclarationFactory,
+      ComponentDescriptor.Factory componentDescriptorFactory,
+      BindingGraphFactory bindingGraphFactory,
+      BindingGraphValidator bindingGraphValidator) {
     this.moduleValidator = moduleValidator;
     this.bindingFactory = bindingFactory;
     this.factoryGenerator = factoryGenerator;
@@ -71,6 +78,9 @@ final class ModuleProcessingStep extends TypeCheckingProcessingStep<XTypeElement
     this.moduleConstructorProxyGenerator = moduleConstructorProxyGenerator;
     this.inaccessibleMapKeyProxyGenerator = inaccessibleMapKeyProxyGenerator;
     this.delegateDeclarationFactory = delegateDeclarationFactory;
+    this.componentDescriptorFactory = componentDescriptorFactory;
+    this.bindingGraphFactory = bindingGraphFactory;
+    this.bindingGraphValidator = bindingGraphValidator;
   }
 
   @Override
@@ -92,9 +102,6 @@ final class ModuleProcessingStep extends TypeCheckingProcessingStep<XTypeElement
 
   @Override
   protected void process(XTypeElement module, ImmutableSet<XClassName> annotations) {
-    if (processedModuleElements.contains(module)) {
-      return;
-    }
     // For backwards compatibility, we allow a companion object to be annotated with @Module even
     // though it's no longer required. However, we skip processing the companion object itself
     // because it will now be processed when processing the companion object's enclosing class.
@@ -105,23 +112,37 @@ final class ModuleProcessingStep extends TypeCheckingProcessingStep<XTypeElement
     }
     ValidationReport report = moduleValidator.validate(module);
     report.printMessagesTo(messager);
-    if (report.isClean()) {
-      generateForMethodsIn(module);
-      module.getEnclosedTypeElements().stream()
-          .filter(XTypeElement::isCompanionObject)
-          .collect(toOptional())
-          .ifPresent(this::generateForMethodsIn);
+    if (!report.isClean()) {
+      return;
     }
-    processedModuleElements.add(module);
+    if (bindingGraphValidator.shouldDoFullBindingGraphValidation(module)) {
+      BindingGraph bindingGraph =
+          bindingGraphFactory.create(
+              componentDescriptorFactory.moduleComponentDescriptor(module),
+              /* createFullBindingGraph= */ true);
+      if (!bindingGraphValidator.isValid(bindingGraph.topLevelBindingGraph())) {
+        return;
+      }
+    }
+    generateForMethodsIn(module);
+    module.getEnclosedTypeElements().stream()
+        .filter(XTypeElement::isCompanionObject)
+        .collect(toOptional())
+        .ifPresent(this::generateForMethodsIn);
   }
 
   private void generateForMethodsIn(XTypeElement module) {
     for (XMethodElement method : module.getDeclaredMethods()) {
+      if (module.isCompanionObject() && method.hasAnnotation(XTypeNames.JVM_STATIC)) {
+        // Binding methods in companion objects with @JvmStatic are mirrored in the enclosing
+        // class, therefore we should ignore it or else it'll generate a duplicate factory.
+        continue;
+      }
       if (method.hasAnnotation(XTypeNames.PROVIDES)) {
         generate(factoryGenerator, bindingFactory.providesMethodBinding(method, module));
       } else if (method.hasAnnotation(XTypeNames.PRODUCES)) {
         generate(producerFactoryGenerator, bindingFactory.producesMethodBinding(method, module));
-      } else if (method.hasAnnotation(XTypeNames.BINDS)) {
+      } else if (method.hasAnnotation(XTypeNames.BINDS) && !method.getParameters().isEmpty()) {
         inaccessibleMapKeyProxyGenerator.generate(bindsMethodBinding(module, method), messager);
       }
     }

@@ -17,9 +17,9 @@
 package dagger.internal.codegen;
 
 
-import androidx.room.compiler.processing.XProcessingEnv;
-import androidx.room.compiler.processing.util.CompilationResultSubject;
-import androidx.room.compiler.processing.util.Source;
+import androidx.room3.compiler.processing.XProcessingEnv;
+import androidx.room3.compiler.processing.util.CompilationResultSubject;
+import androidx.room3.compiler.processing.util.Source;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import dagger.testing.compile.CompilerTests;
@@ -676,6 +676,66 @@ public class ModuleFactoryGeneratorTest {
   }
 
   @Test
+  public void providedArrayTypes() {
+    Source packagePrivateFile =
+        CompilerTests.javaSource("test.PackagePrivate", "package test;", "class PackagePrivate {}");
+    Source moduleFile =
+        CompilerTests.javaSource(
+            "test.TestModule",
+            "package test;",
+            "",
+            "import dagger.Module;",
+            "import dagger.Provides;",
+            "import java.util.List;",
+            "",
+            "@Module",
+            "interface TestModule {",
+            "  @Provides",
+            "  static int[] intArray() {",
+            "    return new int[0];",
+            "  }",
+            "",
+            "  @Provides",
+            "  static int[][] int2dArray() {",
+            "    return new int[0][0];",
+            "  }",
+            "",
+            "  @Provides",
+            "  static String[] stringArray() {",
+            "    return new String[0];",
+            "  }",
+            "",
+            "  @Provides",
+            "  @SuppressWarnings(\"unchecked\")",
+            "  static List<String>[] stringListArray() {",
+            "    return (List<String>[]) new List<?>[0];",
+            "  }",
+            "",
+            "  @Provides",
+            "  @SuppressWarnings(\"rawtypes\")",
+            "  static List[] rawListArray() {",
+            "    return new List[0];",
+            "  }",
+            "",
+            "  @Provides",
+            "  static PackagePrivate[] packagePrivateArray() {",
+            "    return new PackagePrivate[0];",
+            "  }",
+            "}");
+    daggerCompiler(packagePrivateFile, moduleFile)
+        .compile(
+            subject -> {
+              subject.hasErrorCount(0);
+              assertSourceMatchesGolden(subject, "test/TestModule_IntArrayFactory");
+              assertSourceMatchesGolden(subject, "test/TestModule_Int2dArrayFactory");
+              assertSourceMatchesGolden(subject, "test/TestModule_StringArrayFactory");
+              assertSourceMatchesGolden(subject, "test/TestModule_StringListArrayFactory");
+              assertSourceMatchesGolden(subject, "test/TestModule_RawListArrayFactory");
+              assertSourceMatchesGolden(subject, "test/TestModule_PackagePrivateArrayFactory");
+            });
+  }
+
+  @Test
   public void privateModule() {
     Source moduleFile =
         CompilerTests.javaSource(
@@ -1006,27 +1066,11 @@ public class ModuleFactoryGeneratorTest {
             "",
             "interface Bar {}");
     daggerCompiler(component, usage, concreteModule, parameterizedModule, foo, packagePrivateBar)
-        .compile(
-            subject -> {
-              if (compilerMode.isKotlinCodegenEnabled()) {
-                // TODO(b/438765237): Currently, this fails at the declaration of the factory
-                // (rather than the call site) because the internal Bar is exposed in the public
-                // factory declaration:  "class ParameterizedModule_ProvideListTFactory<T : Bar>".
-                // See b/438765237 for details on how we can support this case in the future.
-                subject.hasErrorCount(1);
-                subject.hasErrorContaining(
-                    "Bounds for type parameter, T, in class ParameterizedModule<T extends Bar> "
-                        + "must be publicly accessible.");
-              } else {
-                // Note: In this case, when calling the factory the component will use the requested
-                // type, Foo, e.g. "ParameterizedModule_ProvideListTFactory.<Foo>create()" since Foo
-                // is publicly accessible. It doesn't matter that the bound type, Bar, is
-                // package-private.
-                subject.hasErrorCount(0);
-                assertSourceMatchesGolden(subject, "test/ParameterizedModule_ProvideListTFactory");
-                subject.generatedSource(goldenFileRule.goldenSource("other/DaggerMyComponent"));
-              }
-            });
+        .compile(subject -> {
+          subject.hasErrorCount(0);
+          assertSourceMatchesGolden(subject, "test/ParameterizedModule_ProvideListTFactory");
+          subject.generatedSource(goldenFileRule.goldenSource("other/DaggerMyComponent"));
+        });
   }
 
   @Test
@@ -1097,10 +1141,6 @@ public class ModuleFactoryGeneratorTest {
     daggerCompiler(component, usage, concreteModule, parameterizedModule, packagePrivateFoo, bar)
         .compile(
             subject -> {
-              // Note: In this case, the requested type is List<Foo>, but when calling the factory
-              // with Kotlin codegen, the component will use the bound type, Bar, e.g.
-              // "ParameterizedModule_ProvideListTFactory.<Bar>create()" since Foo is not publicly
-              // accessible.
               subject.hasErrorCount(0);
               assertSourceMatchesGolden(subject, "test/ParameterizedModule_ProvideListTFactory");
               subject.generatedSource(goldenFileRule.goldenSource("other/DaggerMyComponent"));
@@ -1175,10 +1215,6 @@ public class ModuleFactoryGeneratorTest {
     daggerCompiler(component, usage, concreteModule, parameterizedModule, packagePrivateFoo, bar)
         .compile(
             subject -> {
-              // Note: In this case, the requested type is Map<Foo, Bar<Foo>, but when calling the
-              // factory with Kotlin codegen, the component will use the type,
-              // "ParameterizedModule_ProvideMapFactory.<Object, Bar<Object>>create()" since Foo is
-              // not publicly accessible.
               subject.hasErrorCount(0);
               assertSourceMatchesGolden(subject, "test/ParameterizedModule_ProvideMapFactory");
               subject.generatedSource(goldenFileRule.goldenSource("other/DaggerMyComponent"));
@@ -1250,7 +1286,13 @@ public class ModuleFactoryGeneratorTest {
             "package test;",
             "",
             "interface Bar {}");
-    daggerCompiler(component, usage, concreteModule, parameterizedModule, packagePrivateFoo, packagePrivateBar)
+    daggerCompiler(
+            component,
+            usage,
+            concreteModule,
+            parameterizedModule,
+            packagePrivateFoo,
+            packagePrivateBar)
         .compile(subject -> subject.hasErrorCount(0));
   }
 
@@ -1397,6 +1439,93 @@ public class ModuleFactoryGeneratorTest {
             "public interface Bar<T> {}");
     daggerCompiler(component, usage, concreteModule, parameterizedModule, packagePrivateFoo, bar)
         .compile(subject -> subject.hasErrorCount(0));
+  }
+
+  @Test
+  public void providesGenericTypeWithPackagePrivateTypeArgument() {
+    Source component =
+        CompilerTests.javaSource(
+            "other.MyComponent",
+            "package other;",
+            "",
+            "import dagger.Component;",
+            "import test.MyModule;",
+            "import test.Usage;",
+            "",
+            "@Component(modules = {MyModule.class})",
+            "interface MyComponent {",
+            "  Usage usage();",
+            "}");
+    Source usage =
+        CompilerTests.javaSource(
+            "test.Usage",
+            "package test;",
+            "",
+            "import javax.inject.Inject;",
+            "",
+            "public class Usage {",
+            "  @Inject Usage(Foo<Bar> fooBar, Foo<PublicBar> fooPublicBar) {}",
+            "}");
+    Source myModule =
+        CompilerTests.javaSource(
+            "test.MyModule",
+            "package test;",
+            "",
+            "import dagger.Module;",
+            "import dagger.Provides;",
+            "",
+            "@Module",
+            "public interface MyModule {",
+            "  @Provides",
+            "  static Foo<Bar> provideFooBar(Baz<Bar> bazBar, Bar bar) {",
+            "    return null;",
+            "  }",
+            "",
+            "  @Provides",
+            "  static Foo<PublicBar> provideFooPublicBar(",
+            "      Baz<PublicBar> bazPublicBar, PublicBar publicBar) {",
+            "    return null;",
+            "  }",
+            "}");
+    Source foo =
+        CompilerTests.javaSource("test.Foo", "package test;", "", "public interface Foo<T> {}");
+    Source baz =
+        CompilerTests.javaSource(
+            "test.Baz",
+            "package test;",
+            "",
+            "import javax.inject.Inject;",
+            "",
+            "public class Baz<T> {",
+            "  @Inject Baz(T t) {}",
+            "}");
+    Source packagePrivateBar =
+        CompilerTests.javaSource(
+            "test.Bar",
+            "package test;",
+            "",
+            "import javax.inject.Inject;",
+            "",
+            "class Bar {",
+            "  @Inject Bar() {}",
+            "}");
+    Source publicBar =
+        CompilerTests.javaSource(
+            "test.PublicBar",
+            "package test;",
+            "",
+            "import javax.inject.Inject;",
+            "",
+            "public class PublicBar {",
+            "  @Inject PublicBar() {}",
+            "}");
+    daggerCompiler(component, usage, myModule, foo, baz, packagePrivateBar, publicBar)
+        .compile(subject -> {
+          subject.hasErrorCount(0);
+          assertSourceMatchesGolden(subject, "test/MyModule_ProvideFooBarFactory");
+          assertSourceMatchesGolden(subject, "test/MyModule_ProvideFooPublicBarFactory");
+          subject.generatedSource(goldenFileRule.goldenSource("other/DaggerMyComponent"));
+        });
   }
 
   private static final Source QUALIFIER_A =

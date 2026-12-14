@@ -23,16 +23,16 @@ import static com.google.testing.compile.Compiler.javac;
 import static dagger.internal.codegen.extension.DaggerStreams.toImmutableList;
 import static java.util.stream.Collectors.toMap;
 
-import androidx.room.compiler.processing.XProcessingEnv;
-import androidx.room.compiler.processing.XProcessingEnvConfig;
-import androidx.room.compiler.processing.XProcessingStep;
-import androidx.room.compiler.processing.util.CompilationResultSubject;
-import androidx.room.compiler.processing.util.ProcessorTestExtKt;
-import androidx.room.compiler.processing.util.Source;
-import androidx.room.compiler.processing.util.XTestInvocation;
-import androidx.room.compiler.processing.util.compiler.TestCompilationArguments;
-import androidx.room.compiler.processing.util.compiler.TestCompilationResult;
-import androidx.room.compiler.processing.util.compiler.TestKotlinCompilerKt;
+import androidx.room3.compiler.processing.XProcessingEnv;
+import androidx.room3.compiler.processing.XProcessingEnvConfig;
+import androidx.room3.compiler.processing.XProcessingStep;
+import androidx.room3.compiler.processing.util.CompilationResultSubject;
+import androidx.room3.compiler.processing.util.ProcessorTestExtKt;
+import androidx.room3.compiler.processing.util.Source;
+import androidx.room3.compiler.processing.util.XTestInvocation;
+import androidx.room3.compiler.processing.util.compiler.TestCompilationArguments;
+import androidx.room3.compiler.processing.util.compiler.TestCompilationResult;
+import androidx.room3.compiler.processing.util.compiler.TestKotlinCompilerKt;
 import com.google.auto.value.AutoValue;
 import com.google.common.base.Supplier;
 import com.google.common.collect.ImmutableCollection;
@@ -63,7 +63,9 @@ public final class CompilerTests {
   // TODO(bcorso): Share this with
   // dagger-compiler/main/java/dagger/internal/codegen/DelegateComponentProcessor.java
   static final XProcessingEnvConfig PROCESSING_ENV_CONFIG =
-      new XProcessingEnvConfig.Builder().disableAnnotatedElementValidation(true).build();
+      new XProcessingEnvConfig.Builder()
+          .disableAnnotatedElementValidation(true)
+          .build();
 
   // TODO(bcorso): Share this with javatests/dagger/internal/codegen/Compilers.java
   private static final ImmutableMap<String, String> DEFAULT_PROCESSOR_OPTIONS =
@@ -75,7 +77,7 @@ public final class CompilerTests {
   private static final ImmutableList<String> DEFAULT_KOTLINC_OPTIONS =
       ImmutableList.of(
           "-jvm-target=11",
-          "-Xjvm-default=all",
+          "-jvm-default=no-compatibility",
           "-P",
           "plugin:org.jetbrains.kotlin.kapt3:correctErrorTypes=true");
 
@@ -117,11 +119,17 @@ public final class CompilerTests {
   /** Returns a new {@link Source} with the content transformed by the given function. */
   public static Source transformContent(
       Source source, Function<String, String> contentTransformer) {
-    return Source.Companion.java(
-        // Remove the extension from the file name so that the file name.
-        source.getRelativePath()
-            .substring(0, source.getRelativePath().lastIndexOf('.')),
-        contentTransformer.apply(source.getContents()));
+    if (source instanceof Source.KotlinSource) {
+      return Source.Companion.kotlin(
+          source.getRelativePath(),
+          contentTransformer.apply(source.getContents()));
+    } else if (source instanceof Source.JavaSource) {
+      return Source.Companion.java(
+          ((Source.JavaSource) source).getQName(),
+          contentTransformer.apply(source.getContents()));
+    } else {
+      throw new AssertionError("Unexpected source type.");
+    }
   }
 
   /** Returns a {@link Compiler} instance with the given sources. */
@@ -177,6 +185,8 @@ public final class CompilerTests {
     }
   }
 
+  // TODO(bcorso): Remove this and replace with
+  // DaggerCompiler.compileFilesWithJavac()/compileFilesWithKsp().
   /** Used to compile regular java or kotlin sources into a library artifact. */
   @AutoValue
   public abstract static class LibraryCompiler {
@@ -187,6 +197,7 @@ public final class CompilerTests {
       return ImmutableList.copyOf(
           ProcessorTestExtKt.compileFiles(
               sources(),
+              /* classpath= */ ImmutableList.of(),
               /* options= */ ImmutableMap.of(),
               /* annotationProcessors= */ ImmutableList.of(),
               /* symbolProcessorProviders= */ ImmutableList.of(),
@@ -290,30 +301,87 @@ public final class CompilerTests {
           /* javacArguments= */ DEFAULT_JAVAC_OPTIONS,
           /* kotlincArguments= */ DEFAULT_KOTLINC_OPTIONS,
           /* config= */ PROCESSING_ENV_CONFIG,
-          /* javacProcessors= */ mergeProcessors(
-              ImmutableList.of(
-                  ComponentProcessor.withTestPlugins(bindingGraphPlugins()),
-                  new CompilerProcessors.JavacProcessor(processingSteps())),
-              additionalJavacProcessors()),
-          /* symbolProcessorProviders= */ mergeProcessors(
-              ImmutableList.of(
-                  KspComponentProcessor.Provider.withTestPlugins(bindingGraphPlugins()),
-                  new CompilerProcessors.KspProcessor.Provider(processingSteps())),
-              additionalKspProcessors()),
+          /* javacProcessors= */ mergedJavacProcessors(),
+          /* symbolProcessorProviders= */ mergedKspProcessors(),
           result -> {
             onCompilationResult.accept(result);
             return null;
           });
     }
 
-    private static <T> ImmutableList<T> mergeProcessors(
-        Collection<T> defaultProcessors, Collection<T> extraProcessors) {
-      Map<Class<?>, T> processors =
-          defaultProcessors.stream()
-              .collect(toMap(Object::getClass, (T e) -> e, (p1, p2) -> p2, HashMap::new));
-      // Adds extra processors, and allows overriding any processors of the same class.
-      extraProcessors.forEach(processor -> processors.put(processor.getClass(), processor));
-      return ImmutableList.copyOf(processors.values());
+    /**
+     * Compiles the sources with Javac/KAPT and returns the list of generated files.
+     *
+     * <p>This is useful for compiling a set of sources in a separate compilation step that can be
+     * passed in as the classpath of a subsequent compilation.
+     */
+    public ImmutableList<File> compileFilesWithJavac() {
+      return compileFiles(XProcessingEnv.Backend.JAVAC);
+    }
+
+    /**
+     * Compiles the sources with KSP and returns the list of generated files.
+     *
+     * <p>This is useful for compiling a set of sources in a separate compilation step that can be
+     * passed in as the classpath of a subsequent compilation.
+     */
+    public ImmutableList<File> compileFilesWithKsp() {
+      return compileFiles(XProcessingEnv.Backend.KSP);
+    }
+
+    public ImmutableList<File> compileFiles(XProcessingEnv.Backend backend) {
+      // TODO(bcorso): We can't run both Javac and KSP processors since any generated sources would
+      // cause a conflict since they would be generated for both Javac and KSP. As a temporary
+      // solution, we only pass the processors that match the backend, but this isn't really correct
+      // since both backends still run and not passing the processors could cause errors. Long term,
+      // we should change the XProcessingTesting API to take the backend as input and only compile
+      // for a single backend.
+      ImmutableList<Processor> javacProcessors;
+      ImmutableList<SymbolProcessorProvider> symbolProcessorProviders;
+      switch (backend) {
+        case JAVAC:
+          javacProcessors = mergedJavacProcessors();
+          symbolProcessorProviders = ImmutableList.of();
+          break;
+        case KSP:
+          javacProcessors = ImmutableList.of();
+          symbolProcessorProviders = mergedKspProcessors();
+          break;
+        default:
+          throw new IllegalArgumentException("Unsupported backend: " + backend);
+      }
+      return ImmutableList.copyOf(
+          ProcessorTestExtKt.compileFiles(
+              /* sources= */ sources().asList(),
+              /* classpath= */ additionalClasspath(),
+              /* options= */ processorOptions(),
+              /* annotationProcessors= */ javacProcessors,
+              // TODO(bcorso): We can't run both Javac and KSP processors since any generated
+              // sources would cause a conflict since they would be generated for both Javac and
+              // KSP. Instead, we should change the XProcessingTesting API to compileFilesWithJavac
+              // and compileFilesWithKsp when compiling to get the class files. As a temporary
+              // solution, we're just not passing in any KSP processors, but that can cause
+              // breakages because KSP will still run just without any processors.
+              /* symbolProcessorProviders= */ symbolProcessorProviders,
+              /* javacArguments= */ DEFAULT_JAVAC_OPTIONS,
+              /* kotlincArguments= */ DEFAULT_KOTLINC_OPTIONS,
+              /* includeSystemClasspath= */ true));
+    }
+
+    private ImmutableList<Processor> mergedJavacProcessors() {
+      return mergeProcessors(
+          ImmutableList.of(
+              ComponentProcessor.withTestPlugins(bindingGraphPlugins()),
+              new CompilerProcessors.JavacProcessor(processingSteps())),
+          additionalJavacProcessors());
+    }
+
+    private ImmutableList<SymbolProcessorProvider> mergedKspProcessors() {
+      return mergeProcessors(
+          ImmutableList.of(
+              KspComponentProcessor.Provider.withTestPlugins(bindingGraphPlugins()),
+              new CompilerProcessors.KspProcessor.Provider(processingSteps())),
+          additionalKspProcessors());
     }
 
     /** Used to build a {@link DaggerCompiler}. */
@@ -331,10 +399,31 @@ public final class CompilerTests {
 
       abstract Builder processingStepSuppliers(
           ImmutableCollection<Supplier<XProcessingStep>> processingStepSuppliers);
+
       abstract Builder bindingGraphPluginSuppliers(
           ImmutableCollection<Supplier<BindingGraphPlugin>> bindingGraphPluginSuppliers);
+
       abstract DaggerCompiler build();
     }
+  }
+
+  /**
+   * Merges {@code extraProcessors} with {@code defaultProcessors}.
+   *
+   * <p>If {@code extraProcessors} contains a processor that is the same class as a processor in
+   * {@code defaultProcessors}, the processor from {@code extraProcessors} will override the default
+   * processor.
+   */
+  public static <T> ImmutableList<T> mergeProcessors(
+      Collection<? extends T> defaultProcessors, Collection<? extends T> extraProcessors) {
+    // TODO: b/545333255 - Add validation to prevent ComponentProcessor in extraProcessors once all
+    // users are migrated to the new bindingGraphPluginSuppliers API.
+    Map<Class<?>, T> processors =
+        defaultProcessors.stream()
+            .collect(toMap(Object::getClass, (T e) -> e, (p1, p2) -> p2, HashMap::new));
+    // Adds extra processors, and allows overriding any processors of the same class.
+    extraProcessors.forEach(processor -> processors.put(processor.getClass(), processor));
+    return ImmutableList.copyOf(processors.values());
   }
 
   /** Returns the {@plainlink File jar file} containing the compiler deps. */

@@ -16,11 +16,11 @@
 
 package dagger.internal.codegen.binding;
 
-import static androidx.room.compiler.processing.XElementKt.isConstructor;
-import static androidx.room.compiler.processing.XElementKt.isField;
-import static androidx.room.compiler.processing.XElementKt.isMethod;
-import static androidx.room.compiler.processing.XElementKt.isMethodParameter;
-import static androidx.room.compiler.processing.XElementKt.isTypeElement;
+import static androidx.room3.compiler.processing.XElementKt.isConstructor;
+import static androidx.room3.compiler.processing.XElementKt.isField;
+import static androidx.room3.compiler.processing.XElementKt.isMethod;
+import static androidx.room3.compiler.processing.XElementKt.isMethodParameter;
+import static androidx.room3.compiler.processing.XElementKt.isTypeElement;
 import static com.google.common.base.Preconditions.checkNotNull;
 import static com.google.common.base.Preconditions.checkState;
 import static com.google.common.collect.Iterables.getOnlyElement;
@@ -40,20 +40,19 @@ import static dagger.internal.codegen.xprocessing.XTypeNames.injectTypeNames;
 import static dagger.internal.codegen.xprocessing.XTypeNames.qualifierTypeNames;
 import static dagger.internal.codegen.xprocessing.XTypeNames.scopeTypeNames;
 
-import androidx.room.compiler.codegen.XClassName;
-import androidx.room.compiler.processing.XAnnotation;
-import androidx.room.compiler.processing.XConstructorElement;
-import androidx.room.compiler.processing.XElement;
-import androidx.room.compiler.processing.XExecutableElement;
-import androidx.room.compiler.processing.XFieldElement;
-import androidx.room.compiler.processing.XProcessingEnv;
-import androidx.room.compiler.processing.XTypeElement;
+import androidx.room3.compiler.codegen.XClassName;
+import androidx.room3.compiler.processing.XAnnotation;
+import androidx.room3.compiler.processing.XConstructorElement;
+import androidx.room3.compiler.processing.XElement;
+import androidx.room3.compiler.processing.XExecutableElement;
+import androidx.room3.compiler.processing.XFieldElement;
+import androidx.room3.compiler.processing.XProcessingEnv;
+import androidx.room3.compiler.processing.XTypeElement;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
 import dagger.internal.codegen.base.DaggerSuperficialValidation;
 import dagger.internal.codegen.base.ElementFormatter;
 import dagger.internal.codegen.compileroption.CompilerOptions;
-import dagger.internal.codegen.kotlin.KotlinMetadataUtil;
 import dagger.internal.codegen.model.DaggerAnnotation;
 import dagger.internal.codegen.model.Scope;
 import dagger.internal.codegen.xprocessing.XAnnotations;
@@ -65,18 +64,15 @@ import javax.inject.Inject;
 /** Utilities relating to annotations defined in the {@code javax.inject} package. */
 public final class InjectionAnnotations {
   private final XProcessingEnv processingEnv;
-  private final KotlinMetadataUtil kotlinMetadataUtil;
   private final DaggerSuperficialValidation superficialValidation;
   private final CompilerOptions compilerOptions;
 
   @Inject
   InjectionAnnotations(
       XProcessingEnv processingEnv,
-      KotlinMetadataUtil kotlinMetadataUtil,
       DaggerSuperficialValidation superficialValidation,
       CompilerOptions compilerOptions) {
     this.processingEnv = processingEnv;
-    this.kotlinMetadataUtil = kotlinMetadataUtil;
     this.superficialValidation = superficialValidation;
     this.compilerOptions = compilerOptions;
   }
@@ -228,7 +224,7 @@ public final class InjectionAnnotations {
       if (!field.isStatic()
           && isTypeElement(field.getEnclosingElement())
           && hasInjectAnnotation(field)
-          && kotlinMetadataUtil.hasMetadata(field)) {
+          && field.getClosestMemberContainer().isFromKotlin()) {
         qualifiers =
             Stream.concat(qualifiers.stream(), getQualifiersForKotlinProperty(field).stream())
                 .map(DaggerAnnotation::from) // Wrap in DaggerAnnotation to deduplicate
@@ -363,8 +359,7 @@ public final class InjectionAnnotations {
    * annotation.
    */
   private ImmutableSet<XAnnotation> getQualifiersForKotlinProperty(XFieldElement field) {
-    // TODO(bcorso): Consider moving this to KotlinMetadataUtil
-    if (kotlinMetadataUtil.isMissingSyntheticPropertyForAnnotations(field)) {
+    if (field.getOwner().hasInaccessibleAnnotations()) {
       // If we detect that the synthetic method for annotations is missing, possibly due to the
       // element being from a compiled class, then find the MembersInjector that was generated
       // for the enclosing class and extract the qualifier information from it.
@@ -400,9 +395,7 @@ public final class InjectionAnnotations {
       }
     } else {
       return qualifierTypeNames().stream()
-          .flatMap(
-              qualifier ->
-                  kotlinMetadataUtil.getSyntheticPropertyAnnotations(field, qualifier).stream())
+          .flatMap(qualifier -> field.getOwner().getAnnotationsAnnotatedWith(qualifier).stream())
           .collect(toImmutableSet());
     }
   }

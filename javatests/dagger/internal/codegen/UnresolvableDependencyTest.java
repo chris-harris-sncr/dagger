@@ -18,8 +18,8 @@ package dagger.internal.codegen;
 
 import static com.google.common.truth.Truth.assertThat;
 
-import androidx.room.compiler.processing.XProcessingEnv;
-import androidx.room.compiler.processing.util.Source;
+import androidx.room3.compiler.processing.XProcessingEnv;
+import androidx.room3.compiler.processing.util.Source;
 import com.google.common.collect.ImmutableMap;
 import dagger.testing.compile.CompilerTests;
 import org.junit.Test;
@@ -128,7 +128,6 @@ public final class UnresolvableDependencyTest {
             });
   }
 
-  @org.junit.Ignore // TODO(bcorso): This is a known issue with JDK17.
   @Test
   public void referencesUnresolvableAnnotationOnType() {
     Source fooComponent =
@@ -209,7 +208,6 @@ public final class UnresolvableDependencyTest {
             });
   }
 
-  @org.junit.Ignore // TODO(b/394093156): This is a known issue with JDK17.
   @Test
   public void referencesUnresolvableAnnotationOnTypeOnParameter() {
     Source fooComponent =

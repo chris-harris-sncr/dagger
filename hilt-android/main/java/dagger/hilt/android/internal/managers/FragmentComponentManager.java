@@ -16,6 +16,7 @@
 
 package dagger.hilt.android.internal.managers;
 
+import dagger.hilt.android.components.ActivityComponent;
 import android.app.Activity;
 import android.content.Context;
 import android.content.ContextWrapper;
@@ -25,9 +26,9 @@ import android.view.LayoutInflater;
 import dagger.hilt.EntryPoint;
 import dagger.hilt.EntryPoints;
 import dagger.hilt.InstallIn;
-import dagger.hilt.android.components.ActivityComponent;
 import dagger.hilt.android.internal.builders.FragmentComponentBuilder;
 import dagger.hilt.internal.GeneratedComponentManager;
+import dagger.hilt.internal.GeneratedComponentManagerHolder;
 import dagger.hilt.internal.Preconditions;
 
 /**
@@ -35,12 +36,14 @@ import dagger.hilt.internal.Preconditions;
  *
  * <p>A manager for the creation of components that live in the Fragment.
  *
- * <p>Note: This class is not typed since its type in generated code is always <?> or <Object>. This
- * is mainly due to the fact that we don't know the components at the time of generation, and
- * because even the injector interface type is not a valid type if we have a hilt base class.
+ * <p>Note: This class is not typed since its type in generated code is always {@code <?>} or
+ * {@code <Object>}. This is mainly due to the fact that we don't know the components at the time
+ * of generation, and because even the injector interface type is not a valid type if we have a
+ * hilt base class.
  *
  */
 public class FragmentComponentManager implements GeneratedComponentManager<Object> {
+
   /** Entrypoint for {@link FragmentComponentBuilder}. */
   @EntryPoint
   @InstallIn(ActivityComponent.class)
@@ -49,6 +52,7 @@ public class FragmentComponentManager implements GeneratedComponentManager<Objec
   }
 
   private volatile Object component;
+
   private final Object componentLock = new Object();
   private final Fragment fragment;
 
@@ -72,7 +76,7 @@ public class FragmentComponentManager implements GeneratedComponentManager<Objec
     Preconditions.checkNotNull(
         fragment.getHost(), "Hilt Fragments must be attached before creating the component.");
     Preconditions.checkState(
-        fragment.getHost() instanceof GeneratedComponentManager,
+        fragment.getHost() instanceof GeneratedComponentManagerHolder,
         "Hilt Fragments must be attached to an @AndroidEntryPoint Activity. Found: %s",
         fragment.getHost().getClass());
 

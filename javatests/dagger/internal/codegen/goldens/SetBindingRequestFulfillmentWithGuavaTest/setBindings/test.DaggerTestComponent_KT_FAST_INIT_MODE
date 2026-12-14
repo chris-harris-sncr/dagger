@@ -37,21 +37,28 @@ final class DaggerTestComponent {
     }
 
     public TestComponent build() {
-      return new TestComponentImpl();
+      return new ComponentImpl();
     }
   }
 
-  private static final class TestComponentImpl implements TestComponent {
-    private final TestComponentImpl testComponentImpl = this;
+  private static final class ComponentImpl implements TestComponent {
+    private final ComponentImpl componentImpl = this;
 
-    TestComponentImpl() {
+    ComponentImpl() {
 
 
+    }
+
+    ImmutableSet setOfStringBuilder() {
+      ImmutableSet.Builder setBuilder = ImmutableSet.builderWithExpectedSize(2);
+      setBuilder.addAll((Collection<?>) (EmptySetModule_EmptySetFactory.emptySet()));
+      setBuilder.add(SetModule_StringFactory.string());
+      return setBuilder.build();
     }
 
     @Override
     public Set<String> strings() {
-      return (Set<String>) ((Object) (ImmutableSet.builderWithExpectedSize(2).addAll((Collection<?>) (EmptySetModule_EmptySetFactory.emptySet())).add(SetModule_StringFactory.string()).build()));
+      return (Set<String>) ((Object) (setOfStringBuilder()));
     }
 
     @Override

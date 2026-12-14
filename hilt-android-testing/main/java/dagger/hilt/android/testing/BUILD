@@ -15,7 +15,6 @@
 #   Testing libraries for Hilt Android.
 
 load("@rules_android//rules:rules.bzl", "android_library")
-load("@rules_java//java:defs.bzl", "java_library")
 
 package(default_visibility = ["//:src"])
 
@@ -42,14 +41,24 @@ android_library(
     testonly = 1,
     srcs = ["HiltAndroidTest.java"],
     exported_plugins = [
-        "//hilt-compiler/main/java/dagger/hilt/processor/internal/root:component_tree_deps_processor",
         "//hilt-compiler/main/java/dagger/hilt/processor/internal/root:root_plugin",
         "//hilt-compiler/main/java/dagger/hilt/android/processor/internal/androidentrypoint:plugin",
         "//hilt-compiler/main/java/dagger/hilt/android/processor/internal/viewmodel:validation_plugin",
     ],
     exports = [
         ":hilt_android_rule",
+        ":hilt_android_test_codegen_exports",
         ":hilt_test_application",
+    ],
+    deps = [
+        "//hilt-core/main/java/dagger/hilt:generates_root_input",
+    ],
+)
+
+android_library(
+    name = "hilt_android_test_codegen_exports",
+    testonly = 1,
+    exports = [
         ":on_component_ready_runner",
         ":package_info",
         "//hilt-android-testing/main/java/dagger/hilt/android/internal/testing:early_test_singleton_component_creator",
@@ -77,12 +86,8 @@ android_library(
         "//hilt-core/main/java/dagger/hilt/internal:test_singleton_component",
         "//hilt-core/main/java/dagger/hilt/migration:disable_install_in_check",
         "//third_party/android/androidx_test/core",
-        "//third_party/java/android/android_sdk_linux/extras/android/compatibility/multidex",
         "//third_party/java/androidx/annotation",
         "//third_party/java/dagger",
-    ],
-    deps = [
-        "//hilt-core/main/java/dagger/hilt:generates_root_input",
     ],
 )
 
@@ -110,7 +115,6 @@ android_library(
         "//hilt-android-testing/main/java/dagger/hilt/android/internal/testing:test_application_component_manager",
         "//hilt-android-testing/main/java/dagger/hilt/android/internal/testing:test_application_component_manager_holder",
         "//hilt-core/main/java/dagger/hilt/internal:component_manager",
-        "//third_party/java/android/android_sdk_linux/extras/android/compatibility/multidex",
     ],
 )
 
@@ -177,7 +181,7 @@ android_library(
     ],
 )
 
-java_library(
+android_library(
     name = "package_info",
     srcs = ["package-info.java"],
     deps = [

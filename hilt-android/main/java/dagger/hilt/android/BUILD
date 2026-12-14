@@ -13,7 +13,6 @@
 # limitations under the License.
 
 load("@rules_android//rules:rules.bzl", "android_library")
-load("@rules_java//java:defs.bzl", "java_library")
 
 # Description:
 #   A library based on Hilt that provides standard components and automated injection for Android.
@@ -61,7 +60,6 @@ android_library(
     exported_plugins = [
         "//hilt-compiler/main/java/dagger/hilt/android/processor/internal/androidentrypoint:plugin",
         "//hilt-compiler/main/java/dagger/hilt/android/processor/internal/viewmodel:validation_plugin",
-        "//hilt-compiler/main/java/dagger/hilt/processor/internal/root:component_tree_deps_processor",
         "//hilt-compiler/main/java/dagger/hilt/processor/internal/root:root_plugin",
     ],
     exports = [
@@ -148,7 +146,7 @@ android_library(
     ],
 )
 
-java_library(
+android_library(
     name = "package_info",
     srcs = ["package-info.java"],
     deps = [

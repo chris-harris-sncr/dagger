@@ -16,23 +16,24 @@
 
 package dagger.internal.codegen.xprocessing;
 
-import static androidx.room.compiler.codegen.compat.XConverters.toJavaPoet;
-import static androidx.room.compiler.codegen.compat.XConverters.toKotlinPoet;
-import static androidx.room.compiler.codegen.compat.XConverters.toXPoet;
+import static androidx.room3.compiler.codegen.compat.XConverters.toJavaPoet;
+import static androidx.room3.compiler.codegen.compat.XConverters.toKotlinPoet;
+import static androidx.room3.compiler.codegen.compat.XConverters.toXPoet;
 import static com.google.common.base.Preconditions.checkState;
 
-import androidx.room.compiler.codegen.VisibilityModifier;
-import androidx.room.compiler.codegen.XAnnotationSpec;
-import androidx.room.compiler.codegen.XClassName;
-import androidx.room.compiler.codegen.XCodeBlock;
-import androidx.room.compiler.codegen.XFunSpec;
-import androidx.room.compiler.codegen.XPropertySpec;
-import androidx.room.compiler.codegen.XTypeName;
-import androidx.room.compiler.codegen.XTypeSpec;
-import androidx.room.compiler.processing.XElement;
-import androidx.room.compiler.processing.XType;
-import androidx.room.compiler.processing.XTypeElement;
+import androidx.room3.compiler.codegen.VisibilityModifier;
+import androidx.room3.compiler.codegen.XAnnotationSpec;
+import androidx.room3.compiler.codegen.XClassName;
+import androidx.room3.compiler.codegen.XCodeBlock;
+import androidx.room3.compiler.codegen.XFunSpec;
+import androidx.room3.compiler.codegen.XPropertySpec;
+import androidx.room3.compiler.codegen.XTypeName;
+import androidx.room3.compiler.codegen.XTypeSpec;
+import androidx.room3.compiler.processing.XElement;
+import androidx.room3.compiler.processing.XType;
+import androidx.room3.compiler.processing.XTypeElement;
 import com.google.errorprone.annotations.CanIgnoreReturnValue;
+import com.squareup.javapoet.MethodSpec;
 import com.squareup.kotlinpoet.KModifier;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -59,6 +60,14 @@ public final class XTypeSpecs {
     return interfaceBuilder(className.getSimpleName());
   }
 
+  public static Builder functionalInterfaceBuilder(String name) {
+    return interfaceBuilder(name).isFunctional(true);
+  }
+
+  public static Builder functionalInterfaceBuilder(XClassName className) {
+    return functionalInterfaceBuilder(className.getSimpleName());
+  }
+
   public static Builder objectBuilder(String name) {
     return new Builder(Builder.Kind.OBJECT).name(name);
   }
@@ -76,9 +85,7 @@ public final class XTypeSpecs {
   }
 
   public static XTypeSpec.Builder toBuilder(XTypeSpec typeSpec) {
-    return toXPoet(
-        toJavaPoet(typeSpec).toBuilder(),
-        toKotlinPoet(typeSpec).toBuilder());
+    return toXPoet(toJavaPoet(typeSpec).toBuilder(), toKotlinPoet(typeSpec).toBuilder());
   }
 
   /** Builds an {@link XTypeSpec} in a way that is more similar to the JavaPoet API. */
@@ -96,8 +103,9 @@ public final class XTypeSpecs {
     private boolean isOpen;
     private boolean isStatic;
     private boolean isAbstract;
+    private boolean isFunctional;
     private VisibilityModifier visibility = null;
-    private XElement originatingElement;
+    private final List<XElement> originatingElements = new ArrayList<>();
     private final Set<String> alwaysQualifyNames = new LinkedHashSet<>();
     private final List<XCodeBlock> javadocs = new ArrayList<>();
     private XTypeName superclass;
@@ -141,6 +149,14 @@ public final class XTypeSpecs {
       return this;
     }
 
+    /** Sets whether the interface is a functional (SAM) interface. */
+    @CanIgnoreReturnValue
+    public Builder isFunctional(boolean isFunctional) {
+      checkState(kind == Kind.INTERFACE, "Only interfaces can be functional: %s", kind);
+      this.isFunctional = isFunctional;
+      return this;
+    }
+
     /** Sets the visibility of the type. */
     @CanIgnoreReturnValue
     public Builder visibility(VisibilityModifier visibility) {
@@ -148,17 +164,17 @@ public final class XTypeSpecs {
       return this;
     }
 
-    /** Sets the originating element of the type. */
+    /** Adds a Javadoc comment to the type. */
     @CanIgnoreReturnValue
     public Builder addJavadoc(String format, Object... args) {
       javadocs.add(XCodeBlock.of(format, args));
       return this;
     }
 
-    /** Sets the originating element of the type. */
+    /** Adds an originating element of the type. */
     @CanIgnoreReturnValue
     public Builder addOriginatingElement(XElement originatingElement) {
-      this.originatingElement = originatingElement;
+      originatingElements.add(originatingElement);
       return this;
     }
 
@@ -235,7 +251,6 @@ public final class XTypeSpecs {
             visibility(VisibilityModifier.PROTECTED);
             break;
           case ABSTRACT:
-            isOpen(true);
             isAbstract(true);
             break;
           case STATIC:
@@ -312,7 +327,7 @@ public final class XTypeSpecs {
       return this;
     }
 
-    /** Adds the given annotation name to the type. */
+    /** Adds the given nested type to the type. */
     @CanIgnoreReturnValue
     public Builder addType(XTypeSpec type) {
       types.add(type);
@@ -360,29 +375,41 @@ public final class XTypeSpecs {
       XTypeSpec.Builder builder;
       switch (kind) {
         case CLASS:
-          builder = XTypeSpec.classBuilder(name, isOpen);
+          // TODO(b/579370817): Fix XTypeSpec.classBuilder/addAbstractModifier in XPoet so abstract
+          // classes don't get Modifier.FINAL in JavaPoet or KModifier.OPEN in KotlinPoet.
+          builder =
+              isAbstract
+                  ? toXPoet(
+                      com.squareup.javapoet.TypeSpec.classBuilder(name),
+                      com.squareup.kotlinpoet.TypeSpec.classBuilder(name))
+                  : XTypeSpec.classBuilder(name, isOpen);
           break;
         case INTERFACE:
           // TODO(bcorso): Add support for interfaces in XPoet.
-          builder = toXPoet(
-              com.squareup.javapoet.TypeSpec.interfaceBuilder(name),
-              com.squareup.kotlinpoet.TypeSpec.interfaceBuilder(name));
-          if (isOpen) {
-            toKotlinPoet(builder).addModifiers(KModifier.OPEN);
-          } else {
-            toJavaPoet(builder).addModifiers(Modifier.FINAL);
+          builder =
+              toXPoet(
+                  com.squareup.javapoet.TypeSpec.interfaceBuilder(name),
+                  com.squareup.kotlinpoet.TypeSpec.interfaceBuilder(name));
+          if (isFunctional) {
+            toJavaPoet(builder).addAnnotation(FunctionalInterface.class);
+            toKotlinPoet(builder).addModifiers(KModifier.FUN);
           }
           break;
         case ANNOTATION:
           // TODO(bcorso): Add support for annotations in XPoet.
-          builder = toXPoet(
-              com.squareup.javapoet.TypeSpec.annotationBuilder(name),
-              com.squareup.kotlinpoet.TypeSpec.annotationBuilder(name));
+          builder =
+              toXPoet(
+                  com.squareup.javapoet.TypeSpec.annotationBuilder(name),
+                  com.squareup.kotlinpoet.TypeSpec.annotationBuilder(name));
           break;
         case OBJECT:
           builder = XTypeSpec.objectBuilder(name);
           if (!isOpen) {
             toJavaPoet(builder).addModifiers(Modifier.FINAL);
+          }
+          if (visibility != VisibilityModifier.PRIVATE) {
+            toJavaPoet(builder)
+                .addMethod(MethodSpec.constructorBuilder().addModifiers(Modifier.PRIVATE).build());
           }
           break;
         case ANONYMOUS_CLASS:
@@ -393,7 +420,7 @@ public final class XTypeSpecs {
           throw new AssertionError();
       }
 
-      if (originatingElement != null) {
+      for (XElement originatingElement : originatingElements) {
         builder.addOriginatingElement(originatingElement);
       }
 
@@ -431,30 +458,38 @@ public final class XTypeSpecs {
       properties.forEach(builder::addProperty);
       functions.forEach(builder::addFunction);
 
-      if (kind == Kind.OBJECT) {
-        // For object classes "static" functions/properties are just normal functions/properties.
-        staticFunctions.forEach(builder::addFunction);
-        staticProperties.forEach(builder::addProperty);
-      } else {
-        // For non-object classes, we need to create a companion object and add the "static"
+      if (!staticFunctions.isEmpty() || !staticProperties.isEmpty()) {
+        // For object classes "static" functions/properties are just normal functions/properties,
+        // whereas for non-object classes we need to create a companion object and add the "static"
         // functions/properties to the companion object instead.
-        if (!staticFunctions.isEmpty() || !staticProperties.isEmpty()) {
-          XTypeSpec.Builder companionObjectBuilder = XTypeSpec.companionObjectBuilder();
-          for (XFunSpec staticFunction : staticFunctions) {
-            toJavaPoet(builder).addMethod(toJavaPoet(staticFunction));
-            companionObjectBuilder.addFunction(
-                staticFunction.toBuilder()
-                    .addAnnotation(XAnnotationSpec.of(XTypeNames.JVM_STATIC))
-                    .build());
+        XTypeSpec.Builder kotlinObjectBuilder =
+            kind == Kind.OBJECT ? builder : XTypeSpec.companionObjectBuilder();
+        for (XFunSpec staticFunction : staticFunctions) {
+          toJavaPoet(builder).addMethod(toJavaPoet(staticFunction));
+          XFunSpec.Builder staticFunctionBuilder = staticFunction.toBuilder();
+          // @JvmStatic instructs the Kotlin compiler to generate an additional static method on
+          // the enclosing class for Java callers. Since private functions cannot be called from
+          // Java anyway, the annotation is unnecessary and adds an unused static bridge method.
+          if (!toKotlinPoet(staticFunction).getModifiers().contains(KModifier.PRIVATE)) {
+            staticFunctionBuilder.addAnnotation(XAnnotationSpec.of(XTypeNames.JVM_STATIC));
           }
-          for (XPropertySpec staticProperty : staticProperties) {
-            toJavaPoet(builder).addField(toJavaPoet(staticProperty));
-            companionObjectBuilder.addProperty(
-                staticProperty.toBuilder()
-                    .addAnnotation(XAnnotationSpec.of(XTypeNames.JVM_STATIC))
-                    .build());
+          toKotlinPoet(kotlinObjectBuilder)
+              .addFunction(toKotlinPoet(staticFunctionBuilder.build()));
+        }
+        for (XPropertySpec staticProperty : staticProperties) {
+          toJavaPoet(builder).addField(toJavaPoet(staticProperty));
+          XPropertySpec.Builder staticPropertyBuilder = staticProperty.toBuilder();
+          // @JvmField instructs the Kotlin compiler not to generate getters/setters and to expose
+          // the backing field directly. Since private properties don't expose getters/setters
+          // anyway, the annotation is redundant and explicitly disallowed by the Kotlin compiler.
+          if (!toKotlinPoet(staticProperty).getModifiers().contains(KModifier.PRIVATE)) {
+            staticPropertyBuilder.addAnnotation(XAnnotationSpec.of(XTypeNames.JVM_FIELD));
           }
-          toKotlinPoet(builder).addType(toKotlinPoet(companionObjectBuilder).build());
+          toKotlinPoet(kotlinObjectBuilder)
+              .addProperty(toKotlinPoet(staticPropertyBuilder.build()));
+        }
+        if (kind != Kind.OBJECT) {
+          toKotlinPoet(builder).addType(toKotlinPoet(kotlinObjectBuilder).build());
         }
       }
 

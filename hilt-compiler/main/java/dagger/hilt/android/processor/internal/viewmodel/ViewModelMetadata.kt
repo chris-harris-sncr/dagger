@@ -16,16 +16,17 @@
 
 package dagger.hilt.android.processor.internal.viewmodel
 
-import androidx.room.compiler.codegen.XTypeName
-import androidx.room.compiler.codegen.toJavaPoet
-import androidx.room.compiler.processing.ExperimentalProcessingApi
-import androidx.room.compiler.processing.XMethodElement
-import androidx.room.compiler.processing.XProcessingEnv
-import androidx.room.compiler.processing.XTypeElement
+import androidx.room3.compiler.codegen.XTypeName
+import androidx.room3.compiler.codegen.toJavaPoet
+import androidx.room3.compiler.processing.ExperimentalProcessingApi
+import androidx.room3.compiler.processing.XMethodElement
+import androidx.room3.compiler.processing.XProcessingEnv
+import androidx.room3.compiler.processing.XTypeElement
 import com.squareup.javapoet.ClassName
 import dagger.hilt.android.processor.internal.AndroidClassNames
 import dagger.hilt.processor.internal.ClassNames
 import dagger.hilt.processor.internal.HiltCompilerOptions
+import dagger.hilt.processor.internal.LazyString
 import dagger.hilt.processor.internal.ProcessorErrors
 import dagger.hilt.processor.internal.Processors
 import dagger.internal.codegen.xprocessing.XAnnotations
@@ -64,11 +65,10 @@ private constructor(val viewModelElement: XTypeElement, val assistedFactory: XTy
       processingEnv: XProcessingEnv,
       viewModelElement: XTypeElement,
     ): ViewModelMetadata? {
+      @Suppress("DEPRECATION") // Migrate to XTypeName once AndroidClassNames uses XPoet.
+      val viewModelType = processingEnv.requireType(AndroidClassNames.VIEW_MODEL)
       ProcessorErrors.checkState(
-        XTypes.isSubtype(
-          viewModelElement.type,
-          processingEnv.requireType(AndroidClassNames.VIEW_MODEL),
-        ),
+        XTypes.isSubtype(viewModelElement.type, viewModelType),
         viewModelElement,
         "@HiltViewModel is only supported on types that subclass %s.",
         AndroidClassNames.VIEW_MODEL,
@@ -83,13 +83,15 @@ private constructor(val viewModelElement: XTypeElement, val assistedFactory: XTy
           .getAsType(ASSISTED_FACTORY_VALUE)
       val assistedFactory = assistedFactoryType.typeElement!!
 
+      Processors.checkNotErrorType(assistedFactoryType)
+
       if (assistedFactoryType.asTypeName() != XTypeName.ANY_OBJECT) {
         ProcessorErrors.checkState(
           isAssistedInjectFeatureEnabled,
           viewModelElement,
           "Specified assisted factory %s for %s in @HiltViewModel but compiler option 'enableAssistedInjectViewModels' was not enabled.",
           assistedFactoryType.asTypeName().toJavaPoet(),
-          XElements.toStableString(viewModelElement),
+          LazyString.of { XElements.toStableString(viewModelElement) },
         )
 
         ProcessorErrors.checkState(
@@ -105,7 +107,7 @@ private constructor(val viewModelElement: XTypeElement, val assistedFactory: XTy
           assistedFactoryMethod != null,
           assistedFactory,
           "Cannot find assisted factory method in %s.",
-          XElements.toStableString(assistedFactory),
+          LazyString.of { XElements.toStableString(assistedFactory) },
         )
 
         val assistedFactoryMethodType = assistedFactoryMethod!!.asMemberOf(assistedFactoryType)
@@ -116,9 +118,9 @@ private constructor(val viewModelElement: XTypeElement, val assistedFactory: XTy
             .equalsIgnoreNullability(viewModelElement.asClassName()),
           assistedFactoryMethod,
           "Class %s must have a factory method that returns a %s. Found %s.",
-          XElements.toStableString(assistedFactory),
-          XElements.toStableString(viewModelElement),
-          XTypes.toStableString(assistedFactoryMethodType.returnType),
+          LazyString.of { XElements.toStableString(assistedFactory) },
+          LazyString.of { XElements.toStableString(viewModelElement) },
+          LazyString.of { XTypes.toStableString(assistedFactoryMethodType.returnType) },
         )
       }
 
@@ -168,15 +170,15 @@ private constructor(val viewModelElement: XTypeElement, val assistedFactory: XTy
           assistedFactoryType.asTypeName() != XTypeName.ANY_OBJECT,
           viewModelElement,
           "%s must have a valid assisted factory specified in @HiltViewModel when used with assisted injection. Found %s.",
-          XElements.toStableString(viewModelElement),
-          XTypes.toStableString(assistedFactoryType),
+          LazyString.of { XElements.toStableString(viewModelElement) },
+          LazyString.of { XTypes.toStableString(assistedFactoryType) },
         )
       } else {
         ProcessorErrors.checkState(
           assistedFactoryType.asTypeName() == XTypeName.ANY_OBJECT,
           injectConstructor,
           "Found assisted factory %s in @HiltViewModel but the constructor was annotated with @Inject instead of @AssistedInject.",
-          XTypes.toStableString(assistedFactoryType),
+          LazyString.of { XTypes.toStableString(assistedFactoryType) },
         )
       }
 
@@ -191,7 +193,7 @@ private constructor(val viewModelElement: XTypeElement, val assistedFactory: XTy
           scopeAnnotations.isEmpty(),
           viewModelElement,
           "@HiltViewModel classes should not be scoped. Found: %s",
-          scopeAnnotations.joinToString { XAnnotations.toStableString(it) },
+          LazyString.of { scopeAnnotations.joinToString { XAnnotations.toStableString(it) } },
         )
       }
 

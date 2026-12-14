@@ -16,10 +16,10 @@
 
 package dagger.hilt.processor.internal.root;
 
-import androidx.room.compiler.processing.JavaPoetExtKt;
-import androidx.room.compiler.processing.XFiler.Mode;
-import androidx.room.compiler.processing.XProcessingEnv;
-import androidx.room.compiler.processing.XTypeElement;
+import androidx.room3.compiler.processing.JavaPoetExtKt;
+import androidx.room3.compiler.processing.XFiler.Mode;
+import androidx.room3.compiler.processing.XProcessingEnv;
+import androidx.room3.compiler.processing.XTypeElement;
 import com.squareup.javapoet.AnnotationSpec;
 import com.squareup.javapoet.ClassName;
 import com.squareup.javapoet.JavaFile;
@@ -40,11 +40,17 @@ public final class TestInjectorGenerator {
     this.metadata = metadata;
   }
 
-  // @GeneratedEntryPoint
-  // @InstallIn(SingletonComponent.class)
-  // public interface FooTest_GeneratedInjector {
-  //   void injectTest(FooTest fooTest);
-  // }
+  /**
+   * Generates the {@code _GeneratedInjector} entry point interface for the test.
+   *
+   * <pre>{@code
+   * @GeneratedEntryPoint
+   * @InstallIn(SingletonComponent.class)
+   * public interface FooTest_GeneratedInjector {
+   *   void injectTest(FooTest fooTest);
+   * }
+   * }</pre>
+   */
   public void generate() throws IOException {
     TypeSpec.Builder builder =
         TypeSpec.interfaceBuilder(metadata.testInjectorName())

@@ -16,33 +16,30 @@
 
 package dagger.internal.codegen.writing;
 
-import static androidx.room.compiler.processing.XTypeKt.isArray;
-import static androidx.room.compiler.processing.compat.XConverters.getProcessingEnv;
+import static androidx.room3.compiler.processing.XTypeKt.isArray;
+import static androidx.room3.compiler.processing.compat.XConverters.getProcessingEnv;
 import static dagger.internal.codegen.binding.AnnotationExpression.createMethodName;
 import static dagger.internal.codegen.binding.AnnotationExpression.getAnnotationCreatorClassName;
 import static dagger.internal.codegen.xprocessing.XCodeBlocks.makeParametersCodeBlock;
 import static dagger.internal.codegen.xprocessing.XElements.getSimpleName;
-import static dagger.internal.codegen.xprocessing.XFunSpecs.constructorBuilder;
 import static dagger.internal.codegen.xprocessing.XFunSpecs.methodBuilder;
 import static dagger.internal.codegen.xprocessing.XTypes.asArray;
 import static dagger.internal.codegen.xprocessing.XTypes.isTypeOf;
 import static dagger.internal.codegen.xprocessing.XTypes.rewrapType;
-import static javax.lang.model.element.Modifier.FINAL;
-import static javax.lang.model.element.Modifier.PRIVATE;
 import static javax.lang.model.element.Modifier.PUBLIC;
 import static javax.lang.model.element.Modifier.STATIC;
 
-import androidx.room.compiler.codegen.XClassName;
-import androidx.room.compiler.codegen.XCodeBlock;
-import androidx.room.compiler.codegen.XFunSpec;
-import androidx.room.compiler.codegen.XTypeName;
-import androidx.room.compiler.codegen.XTypeSpec;
-import androidx.room.compiler.processing.XElement;
-import androidx.room.compiler.processing.XFiler;
-import androidx.room.compiler.processing.XMethodElement;
-import androidx.room.compiler.processing.XProcessingEnv;
-import androidx.room.compiler.processing.XType;
-import androidx.room.compiler.processing.XTypeElement;
+import androidx.room3.compiler.codegen.XClassName;
+import androidx.room3.compiler.codegen.XCodeBlock;
+import androidx.room3.compiler.codegen.XFunSpec;
+import androidx.room3.compiler.codegen.XTypeName;
+import androidx.room3.compiler.codegen.XTypeSpec;
+import androidx.room3.compiler.processing.XElement;
+import androidx.room3.compiler.processing.XFiler;
+import androidx.room3.compiler.processing.XMethodElement;
+import androidx.room3.compiler.processing.XProcessingEnv;
+import androidx.room3.compiler.processing.XType;
+import androidx.room3.compiler.processing.XTypeElement;
 import com.google.common.collect.ImmutableList;
 import com.google.errorprone.annotations.CanIgnoreReturnValue;
 import dagger.internal.codegen.base.SourceFileGenerator;
@@ -84,8 +81,11 @@ public class AnnotationCreatorGenerator extends SourceFileGenerator<XTypeElement
   private static final XClassName AUTO_ANNOTATION =
       XClassName.get("com.google.auto.value", "AutoAnnotation");
 
+
   @Inject
-  AnnotationCreatorGenerator(XFiler filer, XProcessingEnv processingEnv) {
+  AnnotationCreatorGenerator(
+      XFiler filer,
+      XProcessingEnv processingEnv) {
     super(filer, processingEnv);
   }
 
@@ -98,9 +98,7 @@ public class AnnotationCreatorGenerator extends SourceFileGenerator<XTypeElement
   public ImmutableList<XTypeSpec> topLevelTypes(XTypeElement annotationType) {
     XClassName generatedTypeName = getAnnotationCreatorClassName(annotationType);
     XTypeSpecs.Builder annotationCreatorBuilder =
-        XTypeSpecs.classBuilder(generatedTypeName)
-            .addModifiers(PUBLIC, FINAL)
-            .addFunction(constructorBuilder().addModifiers(PRIVATE).build());
+        XTypeSpecs.objectBuilder(generatedTypeName).addModifiers(PUBLIC);
 
     for (XTypeElement annotationElement : annotationsToCreate(annotationType)) {
       annotationCreatorBuilder.addFunction(buildCreateMethod(generatedTypeName, annotationElement));
@@ -113,25 +111,27 @@ public class AnnotationCreatorGenerator extends SourceFileGenerator<XTypeElement
     String createMethodName = createMethodName(annotationElement);
     XFunSpecs.Builder createMethod =
         methodBuilder(createMethodName)
-            .addAnnotation(AUTO_ANNOTATION)
             .addModifiers(PUBLIC, STATIC)
             .returns(annotationElement.getType().asTypeName());
+
+    createMethod.addAnnotation(AUTO_ANNOTATION);
 
     ImmutableList.Builder<XCodeBlock> parameters = ImmutableList.builder();
     for (XMethodElement annotationMember : annotationElement.getDeclaredMethods()) {
       String parameterName = getSimpleName(annotationMember);
-      XTypeName parameterType = maybeRewrapKClass(annotationMember.getReturnType()).asTypeName();
+      XType returnType = annotationMember.getReturnType();
+      XTypeName parameterType = maybeRewrapKClass(returnType).asTypeName();
       createMethod.addParameter(parameterName, parameterType);
       parameters.add(XCodeBlock.of("%N", parameterName));
     }
 
-    XClassName autoAnnotationClass =
-        generatedTypeName.peerClass(
-            "AutoAnnotation_" + generatedTypeName.getSimpleName() + "_" + createMethodName);
+    XClassName targetClass =
+            generatedTypeName.peerClass(
+                "AutoAnnotation_" + generatedTypeName.getSimpleName() + "_" + createMethodName);
     createMethod.addStatement(
         "return %L",
         XCodeBlock.ofNewInstance(
-            autoAnnotationClass, "%L", makeParametersCodeBlock(parameters.build())));
+            targetClass, "%L", makeParametersCodeBlock(parameters.build())));
     return createMethod.build();
   }
 

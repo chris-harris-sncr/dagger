@@ -16,9 +16,9 @@
 
 package dagger.internal.codegen.writing;
 
-import androidx.room.compiler.processing.XFiler;
-import androidx.room.compiler.processing.XProcessingEnv;
-import androidx.room.compiler.processing.XTypeElement;
+import androidx.room3.compiler.processing.XFiler;
+import androidx.room3.compiler.processing.XProcessingEnv;
+import androidx.room3.compiler.processing.XTypeElement;
 import dagger.MapKey;
 import java.util.Set;
 import javax.inject.Inject;
@@ -55,8 +55,12 @@ import javax.inject.Inject;
 public final class UnwrappedMapKeyGenerator extends AnnotationCreatorGenerator {
 
   @Inject
-  UnwrappedMapKeyGenerator(XFiler filer, XProcessingEnv processingEnv) {
-    super(filer, processingEnv);
+  UnwrappedMapKeyGenerator(
+      XFiler filer,
+      XProcessingEnv processingEnv) {
+    super(
+        filer,
+        processingEnv);
   }
 
   @Override

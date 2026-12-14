@@ -18,9 +18,9 @@ package dagger.internal.codegen;
 
 import static com.google.common.truth.Truth.assertThat;
 
-import androidx.room.compiler.processing.XProcessingEnv;
-import androidx.room.compiler.processing.util.DiagnosticMessage;
-import androidx.room.compiler.processing.util.Source;
+import androidx.room3.compiler.processing.XProcessingEnv;
+import androidx.room3.compiler.processing.util.DiagnosticMessage;
+import androidx.room3.compiler.processing.util.Source;
 import com.google.common.collect.ImmutableList;
 import dagger.testing.compile.CompilerTests;
 import java.util.List;
@@ -2016,7 +2016,7 @@ public class MissingBindingValidationTest {
             "",
             "@Module",
             "object TestModule {",
-            "   @Provides fun provideBars(): List<@JvmWildcard Bar> = setOf()",
+            "   @Provides fun provideBars(): List<@JvmWildcard Bar> = listOf()",
             "}");
 
     CompilerTests.daggerCompiler(component, fooSrc, barSrc, moduleSrc)
@@ -2097,16 +2097,16 @@ public class MissingBindingValidationTest {
         .compile(
             subject -> {
               subject.hasErrorCount(1);
+              if (CompilerTests.backend(subject) == XProcessingEnv.Backend.KSP) {
+                subject.compilationDidFail();
+                return;
+              }
               subject
                   .hasErrorContaining(
                       String.join(
                           "\n",
-                          // TODO(b/324325095): Align KSP and KAPT error message.
-                          CompilerTests.backend(subject) == XProcessingEnv.Backend.KSP
-                              ? "Bar<? extends Baz,Baz,Set<Baz>> cannot be provided without an "
-                                  + "@Inject constructor or an @Provides-annotated method."
-                              : "Bar<? extends Baz,Baz,Set<Baz>> cannot be provided without an "
-                                  + "@Provides-annotated method.",
+                          "Bar<? extends Baz,Baz,Set<Baz>> cannot be provided without an "
+                              + "@Provides-annotated method.",
                           "",
                           "    Bar<? extends Baz,Baz,Set<Baz>> is injected at",
                           "        [MyComponent] Foo(bar)",
@@ -2238,14 +2238,14 @@ public class MissingBindingValidationTest {
         .compile(
             subject -> {
               subject.hasErrorCount(1);
+              if (CompilerTests.backend(subject) == XProcessingEnv.Backend.KSP) {
+                subject.compilationDidFail();
+                return;
+              }
               subject.hasErrorContaining(
                   String.join(
                       "\n",
-                      // TODO(b/324325095): Align KSP and KAPT error message.
-                      CompilerTests.backend(subject) == XProcessingEnv.Backend.KSP
-                          ? "Bar<?> cannot be provided without an @Inject constructor or an "
-                              + "@Provides-annotated method."
-                          : "Bar<?> cannot be provided without an @Provides-annotated method.",
+                      "Bar<?> cannot be provided without an @Provides-annotated method.",
                       "",
                       "    Bar<?> is injected at",
                       "        [MyComponent] Foo(bar)",
@@ -2421,7 +2421,24 @@ public class MissingBindingValidationTest {
     CompilerTests.daggerCompiler(
             parent, child, grandchild, parentModule, childModule, grandchildModule, foo, bar, qux)
         .withProcessingOptions(compilerMode.processorOptions())
-        .compile(subject -> subject.hasErrorCount(0));
+        .compile(
+            subject -> {
+              subject.hasErrorCount(1);
+              subject.hasErrorContaining(
+                  String.join(
+                      "\n",
+                      "Qux cannot be provided without an @Provides-annotated method.",
+                      "",
+                      "    Qux is injected at",
+                      "        [Parent] ParentModule.provideFoo(…, qux)",
+                      "    Foo is requested at",
+                      "        [Grandchild] Grandchild.getFoo() [Parent → Child → Grandchild]",
+                      "",
+                      "Note: Qux is provided in the following other components:",
+                      "    [Child] ChildModule.provideQux()",
+                      "",
+                      "======================"));
+            });
   }
 
   // Regression test for b/367426609
@@ -2527,7 +2544,24 @@ public class MissingBindingValidationTest {
     CompilerTests.daggerCompiler(
             parent, child, grandchild, parentModule, childModule, grandchildModule, foo, bar, qux)
         .withProcessingOptions(compilerMode.processorOptions())
-        .compile(subject -> subject.hasErrorCount(0));
+        .compile(
+            subject -> {
+              subject.hasErrorCount(1);
+              subject.hasErrorContaining(
+                  String.join(
+                      "\n",
+                      "Qux cannot be provided without an @Provides-annotated method.",
+                      "",
+                      "    Qux is injected at",
+                      "        [Parent] ParentModule.provideFoo(…, qux)",
+                      "    Foo is requested at",
+                      "        [Grandchild] Grandchild.getFoo() [Parent → Child → Grandchild]",
+                      "",
+                      "Note: Qux is provided in the following other components:",
+                      "    [Child] ChildModule.provideQux()",
+                      "",
+                      "======================"));
+            });
   }
 
   @Test

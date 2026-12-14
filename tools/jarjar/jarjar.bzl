@@ -23,7 +23,11 @@ def _jarjar_library(ctx):
         content = "\n".join(ctx.attr.rules),
     )
 
-    jar_files = depset(transitive = [jar.files for jar in ctx.attr.jars]).to_list()
+    jar_files = [
+        jar
+        for jar in depset(transitive = [jar.files for jar in ctx.attr.jars]).to_list()
+        if jar.extension == "jar"
+    ]
 
     command = """
         export JAVA_HOME="{java_home}"
@@ -43,16 +47,37 @@ def _jarjar_library(ctx):
     )
 
     ctx.actions.run_shell(
+        mnemonic = "ExternalJarjarLibrary",
         command = command,
         inputs = [ctx.outputs._rules_file] + jar_files + ctx.files._jdk,
         outputs = [ctx.outputs.jar],
         tools = [ctx.executable._jarjar, ctx.executable._jarjar_runner],
     )
 
+def _java_language_version_transition_impl(settings, attr):
+    return {
+        "//command_line_option:java_language_version": (
+            attr.java_language_version or
+            settings["//command_line_option:java_language_version"]
+        ),
+    }
+
+_java_language_version_transition = transition(
+    implementation = _java_language_version_transition_impl,
+    inputs = ["//command_line_option:java_language_version"],
+    outputs = ["//command_line_option:java_language_version"],
+)
+
 _jarjar_library_attrs = {
     "rules": attr.string_list(),
     "jars": attr.label_list(
         allow_files = [".jar"],
+        cfg = _java_language_version_transition,
+    ),
+    "java_language_version": attr.string(
+        default = "",
+        doc = """Optional Java language version (e.g. "8", "11") to compile
+        `jars` with. When empty, inherits the build's --java_language_version.""",
     ),
     "merge_meta_inf_files": attr.string_list(
         allow_empty = True,

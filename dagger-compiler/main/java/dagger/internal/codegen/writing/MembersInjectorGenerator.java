@@ -32,7 +32,7 @@ import static dagger.internal.codegen.writing.InjectionMethods.copyParameter;
 import static dagger.internal.codegen.writing.InjectionMethods.copyParameters;
 import static dagger.internal.codegen.xprocessing.Accessibility.isRawTypePubliclyAccessible;
 import static dagger.internal.codegen.xprocessing.Accessibility.isTypeAccessibleFrom;
-import static dagger.internal.codegen.xprocessing.Accessibility.isTypeAccessibleFromPublicApi;
+import static dagger.internal.codegen.xprocessing.Accessibility.publicApiTypeName;
 import static dagger.internal.codegen.xprocessing.XAnnotationSpecs.Suppression.RAWTYPES;
 import static dagger.internal.codegen.xprocessing.XAnnotationSpecs.suppressWarnings;
 import static dagger.internal.codegen.xprocessing.XCodeBlocks.makeParametersCodeBlock;
@@ -42,6 +42,7 @@ import static dagger.internal.codegen.xprocessing.XElements.asMethod;
 import static dagger.internal.codegen.xprocessing.XElements.asTypeElement;
 import static dagger.internal.codegen.xprocessing.XElements.getSimpleName;
 import static dagger.internal.codegen.xprocessing.XFunSpecs.constructorBuilder;
+import static dagger.internal.codegen.xprocessing.XFunSpecs.getMethodReferenceName;
 import static dagger.internal.codegen.xprocessing.XFunSpecs.methodBuilder;
 import static dagger.internal.codegen.xprocessing.XTypeElements.typeVariableNames;
 import static dagger.internal.codegen.xprocessing.XTypeNames.membersInjectorOf;
@@ -50,22 +51,22 @@ import static javax.lang.model.element.Modifier.PRIVATE;
 import static javax.lang.model.element.Modifier.PUBLIC;
 import static javax.lang.model.element.Modifier.STATIC;
 
-import androidx.room.compiler.codegen.XAnnotationSpec;
-import androidx.room.compiler.codegen.XClassName;
-import androidx.room.compiler.codegen.XCodeBlock;
-import androidx.room.compiler.codegen.XFunSpec;
-import androidx.room.compiler.codegen.XParameterSpec;
-import androidx.room.compiler.codegen.XPropertySpec;
-import androidx.room.compiler.codegen.XTypeName;
-import androidx.room.compiler.codegen.XTypeSpec;
-import androidx.room.compiler.processing.XAnnotation;
-import androidx.room.compiler.processing.XElement;
-import androidx.room.compiler.processing.XFieldElement;
-import androidx.room.compiler.processing.XFiler;
-import androidx.room.compiler.processing.XMethodElement;
-import androidx.room.compiler.processing.XProcessingEnv;
-import androidx.room.compiler.processing.XType;
-import androidx.room.compiler.processing.XTypeElement;
+import androidx.room3.compiler.codegen.XAnnotationSpec;
+import androidx.room3.compiler.codegen.XClassName;
+import androidx.room3.compiler.codegen.XCodeBlock;
+import androidx.room3.compiler.codegen.XFunSpec;
+import androidx.room3.compiler.codegen.XParameterSpec;
+import androidx.room3.compiler.codegen.XPropertySpec;
+import androidx.room3.compiler.codegen.XTypeName;
+import androidx.room3.compiler.codegen.XTypeSpec;
+import androidx.room3.compiler.processing.XAnnotation;
+import androidx.room3.compiler.processing.XElement;
+import androidx.room3.compiler.processing.XFieldElement;
+import androidx.room3.compiler.processing.XFiler;
+import androidx.room3.compiler.processing.XMethodElement;
+import androidx.room3.compiler.processing.XProcessingEnv;
+import androidx.room3.compiler.processing.XType;
+import androidx.room3.compiler.processing.XTypeElement;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import dagger.internal.codegen.base.SourceFileGenerator;
@@ -129,28 +130,36 @@ public final class MembersInjectorGenerator extends SourceFileGenerator<MembersI
             .addModifiers(PUBLIC, FINAL)
             .addTypeVariableNames(typeParameters)
             .addAnnotation(qualifierMetadataAnnotation(binding))
-            .addSuperinterface(membersInjectorOf(binding.key().type().xprocessing().asTypeName()))
+            .addSuperinterface(membersInjectorOf(membersInjectedTypeName(binding)))
             .addProperties(frameworkFields.values())
             .addFunction(constructor(frameworkFields))
             .addFunction(createMethod(binding, frameworkFields))
             .addFunction(injectMembersMethod(binding, frameworkFields))
-            .addFunctions(
-                binding.injectionSites().stream()
-                    .filter(
-                        site -> site.enclosingTypeElement().equals(binding.membersInjectedType()))
-                    .map(this::membersInjectionMethod)
-                    .collect(toImmutableList()));
+            .addFunctions(membersInjectionMethods(binding));
 
     gwtIncompatibleAnnotation(binding).ifPresent(injectorTypeBuilder::addAnnotation);
 
     return ImmutableList.of(injectorTypeBuilder.build());
   }
 
-  private XFunSpec membersInjectionMethod(InjectionSite injectionSite) {
+  private ImmutableList<XFunSpec> membersInjectionMethods(MembersInjectionBinding binding) {
+    ImmutableList<InjectionSite> injectionSites =
+        binding.injectionSites().stream()
+            .filter(site -> site.enclosingTypeElement().equals(binding.membersInjectedType()))
+            .collect(toImmutableList());
+    UniqueNameSet methodNameSet = new UniqueNameSet();
+    injectionSites.forEach(site -> methodNameSet.claim(membersInjectorMethodName(site)));
+    return injectionSites.stream()
+        .flatMap(site -> membersInjectionMethods(site, methodNameSet).stream())
+        .collect(toImmutableList());
+  }
+
+  private ImmutableList<XFunSpec> membersInjectionMethods(
+      InjectionSite injectionSite, UniqueNameSet methodNameSet) {
     String methodName = membersInjectorMethodName(injectionSite);
     switch (injectionSite.kind()) {
       case METHOD:
-        return methodInjectionMethod(asMethod(injectionSite.element()), methodName);
+        return methodInjectionMethods(asMethod(injectionSite.element()), methodName, methodNameSet);
       case FIELD:
         Optional<XAnnotation> qualifier =
             // methods for fields have a single dependency request
@@ -158,49 +167,64 @@ public final class MembersInjectorGenerator extends SourceFileGenerator<MembersI
                 .key()
                 .qualifier()
                 .map(DaggerAnnotation::xprocessing);
-        return fieldInjectionMethod(asField(injectionSite.element()), methodName, qualifier);
+        return fieldInjectionMethods(
+            asField(injectionSite.element()), methodName, qualifier, methodNameSet);
     }
     throw new AssertionError(injectionSite);
   }
 
-  // Example:
-  //
-  // public static void injectMethod(Instance instance, Foo foo, Bar bar) {
-  //   instance.injectMethod(foo, bar);
-  // }
-  private XFunSpec methodInjectionMethod(XMethodElement method, String methodName) {
+  /**
+   * Returns the static proxy method for method injection.
+   *
+   * <pre>{@code
+   * public static void injectMethod(Instance instance, Foo foo, Bar bar) {
+   *   instance.injectMethod(foo, bar);
+   * }
+   * }</pre>
+   */
+  private ImmutableList<XFunSpec> methodInjectionMethods(
+      XMethodElement method, String methodName, UniqueNameSet methodNameSet) {
     XTypeElement enclosingType = asTypeElement(method.getEnclosingElement());
     XFunSpecs.Builder builder =
         methodBuilder(methodName)
-            .addModifiers(PUBLIC, STATIC)
             .varargs(method.isVarArgs())
-            .addTypeVariableNames(typeVariableNames(enclosingType))
             .addExceptions(method.getThrownTypes());
 
     UniqueNameSet parameterNameSet = new UniqueNameSet();
     XCodeBlock instance = copyInstance(builder, parameterNameSet, enclosingType.getType());
     XCodeBlock arguments =
         copyParameters(builder, parameterNameSet, method.getParameters(), compilerOptions);
-    return builder.addStatement("%L.%N(%L)", instance, method.getJvmName(), arguments).build();
+    return buildStaticInjectionMethods(
+        enclosingType,
+        methodName,
+        methodNameSet,
+        method.isVarArgs(),
+        builder,
+        XCodeBlock.of("%L.%N(%L)", instance, getMethodReferenceName(method), arguments));
   }
 
-  // Example:
-  //
-  // public static void injectFoo(Instance instance, Foo foo) {
-  //   instance.foo = foo;
-  // }
-  private XFunSpec fieldInjectionMethod(
-      XFieldElement field, String methodName, Optional<XAnnotation> qualifier) {
+  /**
+   * Returns the static proxy method for field injection.
+   *
+   * <pre>{@code
+   * public static void injectFoo(Instance instance, Foo foo) {
+   *   instance.foo = foo;
+   * }
+   * }</pre>
+   */
+  private ImmutableList<XFunSpec> fieldInjectionMethods(
+      XFieldElement field,
+      String methodName,
+      Optional<XAnnotation> qualifier,
+      UniqueNameSet methodNameSet) {
     XTypeElement enclosingType = asTypeElement(field.getEnclosingElement());
 
     XFunSpecs.Builder builder =
         methodBuilder(methodName)
-            .addModifiers(PUBLIC, STATIC)
             .addAnnotation(
                 XAnnotationSpec.builder(XTypeNames.INJECTED_FIELD_SIGNATURE)
                     .addMember("value", "%S", memberInjectedFieldSignatureForVariable(field))
-                    .build())
-            .addTypeVariableNames(typeVariableNames(enclosingType));
+                    .build());
 
     qualifier.ifPresent(builder::addAnnotation);
 
@@ -208,35 +232,66 @@ public final class MembersInjectorGenerator extends SourceFileGenerator<MembersI
     XCodeBlock instance = copyInstance(builder, parameterNameSet, enclosingType.getType());
     XCodeBlock argument =
         copyParameters(builder, parameterNameSet, ImmutableList.of(field), compilerOptions);
-    return builder.addStatement("%L.%N = %L", instance, getSimpleName(field), argument).build();
+    return buildStaticInjectionMethods(
+        enclosingType,
+        methodName,
+        methodNameSet,
+        /* isVarArgs= */ false,
+        builder,
+        XCodeBlock.of("%L.%N = %L", instance, getSimpleName(field), argument));
+  }
+
+  private ImmutableList<XFunSpec> buildStaticInjectionMethods(
+      XTypeElement enclosingType,
+      String methodName,
+      UniqueNameSet methodNameSet,
+      boolean isVarArgs,
+      XFunSpecs.Builder builder,
+      XCodeBlock body) {
+    return ImmutableList.of(
+        builder
+            .addModifiers(PUBLIC, STATIC)
+            .addTypeVariableNames(typeVariableNames(enclosingType))
+            .addStatement("%L", body)
+            .build());
   }
 
   private XCodeBlock copyInstance(
       XFunSpecs.Builder methodBuilder, UniqueNameSet parameterNameSet, XType type) {
-    boolean isTypeNameAccessible = isRawTypePubliclyAccessible(type);
+    XTypeName typeName = type.asTypeName();
+    XTypeName publicTypeName =
+        isRawTypePubliclyAccessible(type)
+            ? typeName
+            : XTypeName.ANY_OBJECT.copy(/* nullable= */ true);
     XCodeBlock instance =
         copyParameter(
             methodBuilder,
             parameterNameSet.getUniqueName("instance"),
-            type.asTypeName(),
+            typeName,
+            publicTypeName,
             Nullability.NOT_NULLABLE,
-            isTypeNameAccessible,
             compilerOptions);
     // If we had to cast the instance add an extra parenthesis incase we're calling a method on it.
-    return isTypeNameAccessible ? instance : XCodeBlock.of("(%L)", instance);
+    return typeName.equals(publicTypeName) ? instance : XCodeBlock.of("(%L)", instance);
   }
 
-  // private MyClass_MembersInjector(
-  //     Provider<Dep1> dep1Provider,
-  //     Provider<Dep2> dep2Provider,
-  //     // Note: The raw type can happen if Dep3 is injected in a super type and not accessible to
-  //     // the parent. Ideally, we would have passed in the parent MembersInjector instance itself
-  //     // which would have avoided this situation, but doing it now would cause version skew.
-  //     @SuppressWarnings("RAW_TYPE") Provider dep3Provider) {
-  //   this.dep1Provider = dep1Provider;
-  //   this.dep2Provider = dep2Provider;
-  //   this.dep3Provider = dep3Provider;
-  // }
+  /**
+   * Returns the {@code MembersInjector} constructor.
+   *
+   * <pre>{@code
+   * private MyClass_MembersInjector(
+   *     Provider<Dep1> dep1Provider,
+   *     Provider<Dep2> dep2Provider,
+   *     // Note: The raw type can happen if Dep3 is injected in a super type and not accessible to
+   *     // the parent. Ideally, we would have passed in the parent MembersInjector instance itself
+   *     // which would have avoided this situation, but doing it now would cause version skew.
+   *     @SuppressWarnings("RAW_TYPE") Provider dep3Provider) {
+   *   this.dep1Provider = dep1Provider;
+   *   this.dep2Provider = dep2Provider;
+   *   this.dep3Provider = dep3Provider;
+   * }
+   * }</pre>
+   */
   private XFunSpec constructor(ImmutableMap<DependencyRequest, XPropertySpec> frameworkFields) {
     ImmutableList<XParameterSpec> parameters = constructorParameters(frameworkFields);
     return constructorBuilder()
@@ -257,15 +312,21 @@ public final class MembersInjectorGenerator extends SourceFileGenerator<MembersI
     return frameworkFields.values().stream().map(XParameterSpecs::from).collect(toImmutableList());
   }
 
-  // public static MyClass_MembersInjector create(
-  //     Provider<Dep1> dep1Provider,
-  //     Provider<Dep2> dep2Provider,
-  //     // Note: The raw type can happen if Dep3 is injected in a super type and not accessible to
-  //     // the parent. Ideally, we would have passed in the parent MembersInjector instance itself
-  //     // which would have avoided this situation, but doing it now would cause version skew.
-  //     @SuppressWarnings("RAW_TYPE") Provider dep3Provider) {
-  //   return new MyClass_MembersInjector(dep1Provider, dep2Provider, dep3Provider);
-  // }
+  /**
+   * Returns the static {@code create} method for the {@code MembersInjector}.
+   *
+   * <pre>{@code
+   * public static MyClass_MembersInjector create(
+   *     Provider<Dep1> dep1Provider,
+   *     Provider<Dep2> dep2Provider,
+   *     // Note: The raw type can happen if Dep3 is injected in a super type and not accessible to
+   *     // the parent. Ideally, we would have passed in the parent MembersInjector instance itself
+   *     // which would have avoided this situation, but doing it now would cause version skew.
+   *     @SuppressWarnings("RAW_TYPE") Provider dep3Provider) {
+   *   return new MyClass_MembersInjector(dep1Provider, dep2Provider, dep3Provider);
+   * }
+   * }</pre>
+   */
   private XFunSpec createMethod(
       MembersInjectionBinding binding,
       ImmutableMap<DependencyRequest, XPropertySpec> frameworkFields) {
@@ -276,24 +337,15 @@ public final class MembersInjectorGenerator extends SourceFileGenerator<MembersI
         methodBuilder("create")
             .addModifiers(PUBLIC, STATIC)
             .addTypeVariableNames(bindingTypeElementTypeVariableNames(binding))
-            .returns(membersInjectorOf(binding.key().type().xprocessing().asTypeName()));
+            .returns(membersInjectorOf(membersInjectedTypeName(binding)));
 
     ImmutableList.Builder<XCodeBlock> arguments = ImmutableList.builder();
-    frameworkFields
-        .forEach(
-            (dependencyRequest, field) -> {
-              String parameterName = field.getName(); // SUPPRESS_GET_NAME_CHECK
-              XType dependencyType = dependencyRequest.key().type().xprocessing();
-              arguments.add(
-                  copyFrameworkParameter(
-                      createMethodBuilder,
-                      parameterName,
-                      field.getType(),
-                      Nullability.NOT_NULLABLE,
-                      /* isTypeNameAccessible= */
-                      isTypeAccessibleFromPublicApi(dependencyType, compilerOptions),
-                      compilerOptions));
-            });
+    frameworkFields.forEach((dependencyRequest, field) -> {
+      String parameterName = field.getName(); // SUPPRESS_GET_NAME_CHECK
+      arguments.add(
+          copyFrameworkParameter(
+              createMethodBuilder, parameterName, field.getType(), compilerOptions));
+    });
     return createMethodBuilder
         .addStatement(
             "return %L",
@@ -304,17 +356,22 @@ public final class MembersInjectorGenerator extends SourceFileGenerator<MembersI
         .build();
   }
 
-  // @Override
-  // public void injectMembers(Thing instance) {
-  //   injectDep1(instance, dep1Provider.get());
-  //   injectSomeMethod(instance, dep2Provider.get());
-  //   // This is a case where Dep3 is injected in the base class.
-  //   MyBaseClass_MembersInjector.injectDep3(instance, dep3Provider.get());
-  // }
+  /**
+   * Returns the {@code injectMembers} method for the {@code MembersInjector}.
+   *
+   * <pre>{@code
+   * @Override
+   * public void injectMembers(Thing instance) {
+   *   injectDep1(instance, dep1Provider.get());
+   *   injectSomeMethod(instance, dep2Provider.get());
+   *   // This is a case where Dep3 is injected in the base class.
+   *   MyBaseClass_MembersInjector.injectDep3(instance, dep3Provider.get());
+   * }
+   * }</pre>
+   */
   private XFunSpec injectMembersMethod(
       MembersInjectionBinding binding,
       ImmutableMap<DependencyRequest, XPropertySpec> frameworkFields) {
-    XType instanceType = binding.key().type().xprocessing();
     ImmutableMap<DependencyRequest, XCodeBlock> dependencyCodeBlocks =
         sourceFiles.frameworkFieldUsages(binding.dependencies(), frameworkFields);
     XCodeBlock invokeInjectionSites =
@@ -322,13 +379,12 @@ public final class MembersInjectorGenerator extends SourceFileGenerator<MembersI
             binding,
             membersInjectorNameForType(binding.membersInjectedType()),
             XCodeBlock.of("instance"),
-            instanceType,
-            dependencyCodeBlocks::get,
-            compilerOptions);
+            membersInjectedTypeName(binding),
+            dependencyCodeBlocks::get);
     return methodBuilder("injectMembers")
         .addModifiers(PUBLIC)
         .isOverride(true)
-        .addParameter("instance", instanceType.asTypeName())
+        .addParameter("instance", membersInjectedTypeName(binding))
         .addCode(invokeInjectionSites)
         .build();
   }
@@ -350,6 +406,10 @@ public final class MembersInjectorGenerator extends SourceFileGenerator<MembersI
         .distinct()
         .forEach(qualifier -> builder.addArrayMember("value", "%S", qualifier));
     return builder.build();
+  }
+
+  private XTypeName membersInjectedTypeName(MembersInjectionBinding binding) {
+    return publicApiTypeName(binding.key().type().xprocessing()).copy(/* nullable= */ false);
   }
 
   private static ImmutableMap<DependencyRequest, XPropertySpec> frameworkFields(

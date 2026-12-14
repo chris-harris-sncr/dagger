@@ -74,6 +74,16 @@ public final class MonitorsTest {
   }
 
   @Test
+  public void singleMonitor_noOpProductionComponentMonitor() {
+    when(mockProductionComponentMonitorFactory.create(any(Object.class)))
+        .thenReturn(ProductionComponentMonitor.noOp());
+    ProductionComponentMonitor.Factory factory =
+        Monitors.delegatingProductionComponentMonitorFactory(
+            ImmutableList.of(mockProductionComponentMonitorFactory));
+    assertThat(factory.create(new Object())).isSameInstanceAs(ProductionComponentMonitor.noOp());
+  }
+
+  @Test
   public void singleMonitor_throwingProductionComponentMonitorFactory() {
     doThrow(new RuntimeException("monkey"))
         .when(mockProductionComponentMonitorFactory)
@@ -90,6 +100,20 @@ public final class MonitorsTest {
         .thenReturn(mockProductionComponentMonitor);
     when(mockProductionComponentMonitor.producerMonitorFor(nullable(ProducerToken.class)))
         .thenReturn(null);
+    ProductionComponentMonitor.Factory factory =
+        Monitors.delegatingProductionComponentMonitorFactory(
+            ImmutableList.of(mockProductionComponentMonitorFactory));
+    ProductionComponentMonitor monitor = factory.create(new Object());
+    assertThat(monitor.producerMonitorFor(ProducerToken.create(Object.class)))
+        .isSameInstanceAs(ProducerMonitor.noOp());
+  }
+
+  @Test
+  public void singleMonitor_noOpProducerMonitor() {
+    when(mockProductionComponentMonitorFactory.create(any(Object.class)))
+        .thenReturn(mockProductionComponentMonitor);
+    when(mockProductionComponentMonitor.producerMonitorFor(nullable(ProducerToken.class)))
+        .thenReturn(ProducerMonitor.noOp());
     ProductionComponentMonitor.Factory factory =
         Monitors.delegatingProductionComponentMonitorFactory(
             ImmutableList.of(mockProductionComponentMonitorFactory));
@@ -124,12 +148,14 @@ public final class MonitorsTest {
         monitor.producerMonitorFor(ProducerToken.create(Object.class));
     Object o = new Object();
     producerMonitor.requested();
+    producerMonitor.dependenciesRequested();
     producerMonitor.methodStarting();
     producerMonitor.methodFinished();
     producerMonitor.succeeded(o);
 
     InOrder order = inOrder(mockProducerMonitor);
     order.verify(mockProducerMonitor).requested();
+    order.verify(mockProducerMonitor).dependenciesRequested();
     order.verify(mockProducerMonitor).methodStarting();
     order.verify(mockProducerMonitor).methodFinished();
     order.verify(mockProducerMonitor).succeeded(o);
@@ -147,12 +173,14 @@ public final class MonitorsTest {
         monitor.producerMonitorFor(ProducerToken.create(Object.class));
     Throwable t = new RuntimeException("monkey");
     producerMonitor.requested();
+    producerMonitor.dependenciesRequested();
     producerMonitor.methodStarting();
     producerMonitor.methodFinished();
     producerMonitor.failed(t);
 
     InOrder order = inOrder(mockProducerMonitor);
     order.verify(mockProducerMonitor).requested();
+    order.verify(mockProducerMonitor).dependenciesRequested();
     order.verify(mockProducerMonitor).methodStarting();
     order.verify(mockProducerMonitor).methodFinished();
     order.verify(mockProducerMonitor).failed(t);
@@ -163,6 +191,7 @@ public final class MonitorsTest {
   public void singleMonitor_throwingProducerMonitorSuccess() {
     setUpNormalSingleMonitor();
     doThrow(new RuntimeException("monkey")).when(mockProducerMonitor).requested();
+    doThrow(new RuntimeException("monkey")).when(mockProducerMonitor).dependenciesRequested();
     doThrow(new RuntimeException("monkey")).when(mockProducerMonitor).methodStarting();
     doThrow(new RuntimeException("monkey")).when(mockProducerMonitor).methodFinished();
     doThrow(new RuntimeException("monkey"))
@@ -176,12 +205,14 @@ public final class MonitorsTest {
         monitor.producerMonitorFor(ProducerToken.create(Object.class));
     Object o = new Object();
     producerMonitor.requested();
+    producerMonitor.dependenciesRequested();
     producerMonitor.methodStarting();
     producerMonitor.methodFinished();
     producerMonitor.succeeded(o);
 
     InOrder order = inOrder(mockProducerMonitor);
     order.verify(mockProducerMonitor).requested();
+    order.verify(mockProducerMonitor).dependenciesRequested();
     order.verify(mockProducerMonitor).methodStarting();
     order.verify(mockProducerMonitor).methodFinished();
     order.verify(mockProducerMonitor).succeeded(o);
@@ -192,6 +223,7 @@ public final class MonitorsTest {
   public void singleMonitor_throwingProducerMonitorFailure() {
     setUpNormalSingleMonitor();
     doThrow(new RuntimeException("monkey")).when(mockProducerMonitor).requested();
+    doThrow(new RuntimeException("monkey")).when(mockProducerMonitor).dependenciesRequested();
     doThrow(new RuntimeException("monkey")).when(mockProducerMonitor).methodStarting();
     doThrow(new RuntimeException("monkey")).when(mockProducerMonitor).methodFinished();
     doThrow(new RuntimeException("monkey")).when(mockProducerMonitor).failed(any(Throwable.class));
@@ -203,12 +235,14 @@ public final class MonitorsTest {
         monitor.producerMonitorFor(ProducerToken.create(Object.class));
     Throwable t = new RuntimeException("gorilla");
     producerMonitor.requested();
+    producerMonitor.dependenciesRequested();
     producerMonitor.methodStarting();
     producerMonitor.methodFinished();
     producerMonitor.failed(t);
 
     InOrder order = inOrder(mockProducerMonitor);
     order.verify(mockProducerMonitor).requested();
+    order.verify(mockProducerMonitor).dependenciesRequested();
     order.verify(mockProducerMonitor).methodStarting();
     order.verify(mockProducerMonitor).methodFinished();
     order.verify(mockProducerMonitor).failed(t);
@@ -227,6 +261,126 @@ public final class MonitorsTest {
                 mockProductionComponentMonitorFactoryB,
                 mockProductionComponentMonitorFactoryC));
     assertThat(factory.create(new Object())).isSameInstanceAs(ProductionComponentMonitor.noOp());
+  }
+
+  @Test
+  public void multipleMonitors_noOpProductionComponentMonitors() {
+    when(mockProductionComponentMonitorFactoryA.create(any(Object.class)))
+        .thenReturn(ProductionComponentMonitor.noOp());
+    when(mockProductionComponentMonitorFactoryB.create(any(Object.class)))
+        .thenReturn(ProductionComponentMonitor.noOp());
+    when(mockProductionComponentMonitorFactoryC.create(any(Object.class)))
+        .thenReturn(ProductionComponentMonitor.noOp());
+    ProductionComponentMonitor.Factory factory =
+        Monitors.delegatingProductionComponentMonitorFactory(
+            ImmutableList.of(
+                mockProductionComponentMonitorFactoryA,
+                mockProductionComponentMonitorFactoryB,
+                mockProductionComponentMonitorFactoryC));
+    assertThat(factory.create(new Object())).isSameInstanceAs(ProductionComponentMonitor.noOp());
+  }
+
+  @Test
+  public void multipleMonitors_noOpProducerMonitors() {
+    setUpNormalMultipleMonitors();
+    when(mockProductionComponentMonitorA.producerMonitorFor(nullable(ProducerToken.class)))
+        .thenReturn(ProducerMonitor.noOp());
+    when(mockProductionComponentMonitorB.producerMonitorFor(nullable(ProducerToken.class)))
+        .thenReturn(ProducerMonitor.noOp());
+    when(mockProductionComponentMonitorC.producerMonitorFor(nullable(ProducerToken.class)))
+        .thenReturn(ProducerMonitor.noOp());
+    ProductionComponentMonitor.Factory factory =
+        Monitors.delegatingProductionComponentMonitorFactory(
+            ImmutableList.of(
+                mockProductionComponentMonitorFactoryA,
+                mockProductionComponentMonitorFactoryB,
+                mockProductionComponentMonitorFactoryC));
+    ProductionComponentMonitor monitor = factory.create(new Object());
+    assertThat(monitor.producerMonitorFor(ProducerToken.create(Object.class)))
+        .isSameInstanceAs(ProducerMonitor.noOp());
+  }
+
+  @Test
+  public void multipleMonitors_someNoOpProductionComponentMonitors() {
+    when(mockProductionComponentMonitorFactoryA.create(any(Object.class)))
+        .thenReturn(mockProductionComponentMonitorA);
+    when(mockProductionComponentMonitorFactoryB.create(any(Object.class)))
+        .thenReturn(ProductionComponentMonitor.noOp());
+    when(mockProductionComponentMonitorFactoryC.create(any(Object.class)))
+        .thenReturn(ProductionComponentMonitor.noOp());
+    when(mockProductionComponentMonitorA.producerMonitorFor(nullable(ProducerToken.class)))
+        .thenReturn(mockProducerMonitorA);
+    ProductionComponentMonitor.Factory factory =
+        Monitors.delegatingProductionComponentMonitorFactory(
+            ImmutableList.of(
+                mockProductionComponentMonitorFactoryA,
+                mockProductionComponentMonitorFactoryB,
+                mockProductionComponentMonitorFactoryC));
+    ProductionComponentMonitor monitor = factory.create(new Object());
+    assertThat(monitor).isInstanceOf(Monitors.NonThrowingProductionComponentMonitor.class);
+    ProducerMonitor producerMonitor =
+        monitor.producerMonitorFor(ProducerToken.create(Object.class));
+
+    Object o = new Object();
+    producerMonitor.requested();
+    producerMonitor.dependenciesRequested();
+    producerMonitor.ready();
+    producerMonitor.methodStarting();
+    producerMonitor.methodFinished();
+    producerMonitor.succeeded(o);
+
+    InOrder order = inOrder(mockProducerMonitorA);
+    order.verify(mockProducerMonitorA).requested();
+    order.verify(mockProducerMonitorA).dependenciesRequested();
+    order.verify(mockProducerMonitorA).ready();
+    order.verify(mockProducerMonitorA).methodStarting();
+    order.verify(mockProducerMonitorA).methodFinished();
+    order.verify(mockProducerMonitorA).succeeded(o);
+    verifyNoMoreInteractions(mockProducerMonitorA);
+  }
+
+  @Test
+  public void multipleMonitors_someNoOpProducerMonitors() {
+    setUpNormalMultipleMonitors();
+    when(mockProductionComponentMonitorB.producerMonitorFor(nullable(ProducerToken.class)))
+        .thenReturn(ProducerMonitor.noOp());
+    ProductionComponentMonitor.Factory factory =
+        Monitors.delegatingProductionComponentMonitorFactory(
+            ImmutableList.of(
+                mockProductionComponentMonitorFactoryA,
+                mockProductionComponentMonitorFactoryB,
+                mockProductionComponentMonitorFactoryC));
+    ProductionComponentMonitor monitor = factory.create(new Object());
+    ProducerMonitor producerMonitor =
+        monitor.producerMonitorFor(ProducerToken.create(Object.class));
+
+    Object o = new Object();
+    producerMonitor.requested();
+    producerMonitor.dependenciesRequested();
+    producerMonitor.ready();
+    producerMonitor.methodStarting();
+    producerMonitor.methodFinished();
+    producerMonitor.succeeded(o);
+
+    InOrder order = inOrder(mockProducerMonitorA, mockProducerMonitorC);
+    order.verify(mockProducerMonitorA).requested();
+    order.verify(mockProducerMonitorC).requested();
+    order.verify(mockProducerMonitorC).dependenciesRequested();
+    order.verify(mockProducerMonitorA).dependenciesRequested();
+    order.verify(mockProducerMonitorA).ready();
+    order.verify(mockProducerMonitorC).ready();
+    order.verify(mockProducerMonitorA).methodStarting();
+    order.verify(mockProducerMonitorC).methodStarting();
+    order.verify(mockProducerMonitorC).methodFinished();
+    order.verify(mockProducerMonitorA).methodFinished();
+    order.verify(mockProducerMonitorC).succeeded(o);
+    order.verify(mockProducerMonitorA).succeeded(o);
+    verifyNoMoreInteractions(mockProducerMonitorA, mockProducerMonitorC);
+
+    when(mockProductionComponentMonitorC.producerMonitorFor(nullable(ProducerToken.class)))
+        .thenReturn(ProducerMonitor.noOp());
+    assertThat(monitor.producerMonitorFor(ProducerToken.create(Object.class)))
+        .isInstanceOf(Monitors.NonThrowingProducerMonitor.class);
   }
 
   @Test
@@ -269,12 +423,14 @@ public final class MonitorsTest {
 
     Object o = new Object();
     producerMonitor.requested();
+    producerMonitor.dependenciesRequested();
     producerMonitor.methodStarting();
     producerMonitor.methodFinished();
     producerMonitor.succeeded(o);
 
     InOrder order = inOrder(mockProducerMonitorA);
     order.verify(mockProducerMonitorA).requested();
+    order.verify(mockProducerMonitorA).dependenciesRequested();
     order.verify(mockProducerMonitorA).methodStarting();
     order.verify(mockProducerMonitorA).methodFinished();
     order.verify(mockProducerMonitorA).succeeded(o);
@@ -305,12 +461,14 @@ public final class MonitorsTest {
 
     Object o = new Object();
     producerMonitor.requested();
+    producerMonitor.dependenciesRequested();
     producerMonitor.methodStarting();
     producerMonitor.methodFinished();
     producerMonitor.succeeded(o);
 
     InOrder order = inOrder(mockProducerMonitorA);
     order.verify(mockProducerMonitorA).requested();
+    order.verify(mockProducerMonitorA).dependenciesRequested();
     order.verify(mockProducerMonitorA).methodStarting();
     order.verify(mockProducerMonitorA).methodFinished();
     order.verify(mockProducerMonitorA).succeeded(o);
@@ -332,6 +490,7 @@ public final class MonitorsTest {
 
     Object o = new Object();
     producerMonitor.requested();
+    producerMonitor.dependenciesRequested();
     producerMonitor.methodStarting();
     producerMonitor.methodFinished();
     producerMonitor.succeeded(o);
@@ -340,6 +499,9 @@ public final class MonitorsTest {
     order.verify(mockProducerMonitorA).requested();
     order.verify(mockProducerMonitorB).requested();
     order.verify(mockProducerMonitorC).requested();
+    order.verify(mockProducerMonitorC).dependenciesRequested();
+    order.verify(mockProducerMonitorB).dependenciesRequested();
+    order.verify(mockProducerMonitorA).dependenciesRequested();
     order.verify(mockProducerMonitorA).methodStarting();
     order.verify(mockProducerMonitorB).methodStarting();
     order.verify(mockProducerMonitorC).methodStarting();
@@ -367,6 +529,7 @@ public final class MonitorsTest {
 
     Throwable t = new RuntimeException("chimpanzee");
     producerMonitor.requested();
+    producerMonitor.dependenciesRequested();
     producerMonitor.methodStarting();
     producerMonitor.methodFinished();
     producerMonitor.failed(t);
@@ -375,6 +538,9 @@ public final class MonitorsTest {
     order.verify(mockProducerMonitorA).requested();
     order.verify(mockProducerMonitorB).requested();
     order.verify(mockProducerMonitorC).requested();
+    order.verify(mockProducerMonitorC).dependenciesRequested();
+    order.verify(mockProducerMonitorB).dependenciesRequested();
+    order.verify(mockProducerMonitorA).dependenciesRequested();
     order.verify(mockProducerMonitorA).methodStarting();
     order.verify(mockProducerMonitorB).methodStarting();
     order.verify(mockProducerMonitorC).methodStarting();
@@ -391,6 +557,7 @@ public final class MonitorsTest {
   public void multipleMonitors_someThrowingProducerMonitorsSuccess() {
     setUpNormalMultipleMonitors();
     doThrow(new RuntimeException("monkey")).when(mockProducerMonitorA).requested();
+    doThrow(new RuntimeException("monkey")).when(mockProducerMonitorA).dependenciesRequested();
     doThrow(new RuntimeException("monkey")).when(mockProducerMonitorA).methodStarting();
     doThrow(new RuntimeException("monkey")).when(mockProducerMonitorB).methodFinished();
     doThrow(new RuntimeException("monkey"))
@@ -408,6 +575,7 @@ public final class MonitorsTest {
 
     Object o = new Object();
     producerMonitor.requested();
+    producerMonitor.dependenciesRequested();
     producerMonitor.methodStarting();
     producerMonitor.methodFinished();
     producerMonitor.succeeded(o);
@@ -416,6 +584,9 @@ public final class MonitorsTest {
     order.verify(mockProducerMonitorA).requested();
     order.verify(mockProducerMonitorB).requested();
     order.verify(mockProducerMonitorC).requested();
+    order.verify(mockProducerMonitorC).dependenciesRequested();
+    order.verify(mockProducerMonitorB).dependenciesRequested();
+    order.verify(mockProducerMonitorA).dependenciesRequested();
     order.verify(mockProducerMonitorA).methodStarting();
     order.verify(mockProducerMonitorB).methodStarting();
     order.verify(mockProducerMonitorC).methodStarting();
@@ -432,6 +603,7 @@ public final class MonitorsTest {
   public void multipleMonitors_someThrowingProducerMonitorsFailure() {
     setUpNormalMultipleMonitors();
     doThrow(new RuntimeException("monkey")).when(mockProducerMonitorA).requested();
+    doThrow(new RuntimeException("monkey")).when(mockProducerMonitorA).dependenciesRequested();
     doThrow(new RuntimeException("monkey")).when(mockProducerMonitorA).methodStarting();
     doThrow(new RuntimeException("monkey")).when(mockProducerMonitorB).methodFinished();
     doThrow(new RuntimeException("monkey")).when(mockProducerMonitorC).failed(any(Throwable.class));
@@ -447,6 +619,7 @@ public final class MonitorsTest {
 
     Throwable t = new RuntimeException("chimpanzee");
     producerMonitor.requested();
+    producerMonitor.dependenciesRequested();
     producerMonitor.methodStarting();
     producerMonitor.methodFinished();
     producerMonitor.failed(t);
@@ -455,6 +628,9 @@ public final class MonitorsTest {
     order.verify(mockProducerMonitorA).requested();
     order.verify(mockProducerMonitorB).requested();
     order.verify(mockProducerMonitorC).requested();
+    order.verify(mockProducerMonitorC).dependenciesRequested();
+    order.verify(mockProducerMonitorB).dependenciesRequested();
+    order.verify(mockProducerMonitorA).dependenciesRequested();
     order.verify(mockProducerMonitorA).methodStarting();
     order.verify(mockProducerMonitorB).methodStarting();
     order.verify(mockProducerMonitorC).methodStarting();

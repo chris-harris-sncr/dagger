@@ -20,9 +20,9 @@ import static com.google.common.base.CaseFormat.LOWER_CAMEL;
 import static com.google.common.base.CaseFormat.UPPER_CAMEL;
 import static java.util.Comparator.comparing;
 
-import androidx.room.compiler.processing.JavaPoetExtKt;
-import androidx.room.compiler.processing.XFiler.Mode;
-import androidx.room.compiler.processing.XProcessingEnv;
+import androidx.room3.compiler.processing.JavaPoetExtKt;
+import androidx.room3.compiler.processing.XFiler.Mode;
+import androidx.room3.compiler.processing.XProcessingEnv;
 import com.google.common.collect.ImmutableSet;
 import com.squareup.javapoet.ClassName;
 import com.squareup.javapoet.CodeBlock;
@@ -62,11 +62,17 @@ final class BindValueGenerator {
     className = Processors.append(testClassName, SUFFIX);
   }
 
-  //  @Module
-  //  @InstallIn(SingletonComponent.class)
-  //  public final class FooTest_BindValueModule {
-  //     // providesMethods ...
-  //  }
+  /**
+   * Generates the {@code _BindValueModule} class for the test.
+   *
+   * <pre>{@code
+   * @Module
+   * @InstallIn(SingletonComponent.class)
+   * public final class FooTest_BindValueModule {
+   *   // providesMethods ...
+   * }
+   * }</pre>
+   */
   void generate() throws IOException {
     TypeSpec.Builder builder = TypeSpec.classBuilder(className);
     JavaPoetExtKt.addOriginatingElement(builder, metadata.testElement())
@@ -88,13 +94,20 @@ final class BindValueGenerator {
         .write(JavaFile.builder(className.packageName(), builder.build()).build(), Mode.Isolating);
   }
 
-  // @Provides
-  // static FooTest providesFooTest(@ApplicationContext Context context) {
-  //   return (FooTest)
-  //       ((TestApplicationComponentManager)
-  //           ((TestApplicationComponentManagerHolder) context).componentManager())
-  //               .getTestInstance();
-  // }
+  /**
+   * Returns the {@code @Provides} method that extracts the test instance from the application
+   * context.
+   *
+   * <pre>{@code
+   * @Provides
+   * static FooTest providesFooTest(@ApplicationContext Context context) {
+   *   return (FooTest)
+   *       ((TestApplicationComponentManager)
+   *           ((TestApplicationComponentManagerHolder) context).componentManager())
+   *               .getTestInstance();
+   * }
+   * }</pre>
+   */
   private MethodSpec providesTestMethod() {
     String methodName = "provides" + testClassName.simpleName();
     MethodSpec.Builder builder =
@@ -114,11 +127,17 @@ final class BindValueGenerator {
     return builder.build();
   }
 
-  // @Provides
-  // @BarQualifier
-  // static Bar providesBarQualifierBar(FooTest test) {
-  //   return test.bar;
-  // }
+  /**
+   * Returns the {@code @Provides} method for a single {@code @BindValue} element.
+   *
+   * <pre>{@code
+   * @Provides
+   * @BarQualifier
+   * static Bar providesBarQualifierBar(FooTest test) {
+   *   return test.bar;
+   * }
+   * }</pre>
+   */
   private MethodSpec providesMethod(BindValueElement bindValue) {
     // We only allow fields in the Test class, which should have unique variable names.
     String methodName =
@@ -129,17 +148,29 @@ final class BindValueGenerator {
             .addModifiers(Modifier.STATIC)
             .returns(bindValue.fieldElement().getType().getTypeName());
 
-    if (XElements.isStatic(bindValue.fieldElement())) {
-      builder.addStatement("return $T.$L", testClassName, bindValue.fieldElement().getName());
+    CodeBlock receiver;
+    if (bindValue.enclosingElement().isCompanionObject()) {
+      // For properties in a Kotlin companion object the location of the field/getter in the KAPT
+      // stub file depends on whether the property is marked with @JvmField:
+      // - With @JvmField a static field is placed in the companion object's enclosing class.
+      // - Without @JvmField a getter method is placed in the companion object class itself.
+      receiver =
+          bindValue.getterElement().isPresent()
+              ? CodeBlock.of("$T.Companion", testClassName)
+              : CodeBlock.of("$T", testClassName);
+    } else if (XElements.isStatic(bindValue.fieldElement())) {
+      receiver = CodeBlock.of("$T", testClassName);
     } else {
-      builder
-          .addParameter(testClassName, "test")
-          .addStatement(
-              "return $L",
-              bindValue.getterElement().isPresent()
-                  ? CodeBlock.of("test.$L()", bindValue.getterElement().get().getJvmName())
-                  : CodeBlock.of("test.$L", bindValue.fieldElement().getName()));
+      builder.addParameter(testClassName, "test");
+      receiver = CodeBlock.of("test");
     }
+
+    builder.addStatement(
+        "return $L.$L",
+        receiver,
+        bindValue.getterElement().isPresent()
+            ? bindValue.getterElement().get().getJvmName() + "()"
+            : bindValue.fieldElement().getName());
 
     ClassName annotationClassName = bindValue.annotationName();
     if (BindValueMetadata.BIND_VALUE_INTO_MAP_ANNOTATIONS.contains(annotationClassName)) {

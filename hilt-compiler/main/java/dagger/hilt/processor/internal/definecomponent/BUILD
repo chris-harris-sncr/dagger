@@ -25,9 +25,6 @@ compat_processor_plugin(
     generates_api = 1,
     javac_processor_name = "DefineComponentProcessor",
     processor_lib_dep = ":processor_lib",
-    visibility = [
-        "//hilt-core/main/java/dagger/hilt:__pkg__",
-    ],
 )
 
 java_library(
@@ -61,6 +58,7 @@ java_library(
         "//dagger-compiler:xprocessing",
         "//dagger-spi",
         "//hilt-compiler/main/java/dagger/hilt/processor/internal:classnames",
+        "//hilt-compiler/main/java/dagger/hilt/processor/internal:lazy_string",
         "//hilt-compiler/main/java/dagger/hilt/processor/internal:processor_errors",
         "//hilt-compiler/main/java/dagger/hilt/processor/internal:processors",
         "//third_party/java/auto:value",
@@ -82,8 +80,8 @@ java_library(
         "//hilt-compiler/main/java/dagger/hilt/processor/internal:aggregated_elements",
         "//hilt-compiler/main/java/dagger/hilt/processor/internal:classnames",
         "//hilt-compiler/main/java/dagger/hilt/processor/internal:component_descriptor",
+        "//hilt-compiler/main/java/dagger/hilt/processor/internal:lazy_string",
         "//hilt-compiler/main/java/dagger/hilt/processor/internal:processor_errors",
-        "//hilt-compiler/main/java/dagger/hilt/processor/internal:processors",
         "//hilt-compiler/main/java/dagger/hilt/processor/internal/root/ir",
         "//third_party/java/auto:value",
         "//third_party/java/guava/collect",

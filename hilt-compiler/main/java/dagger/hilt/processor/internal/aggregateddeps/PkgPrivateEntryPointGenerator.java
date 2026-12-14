@@ -16,9 +16,9 @@
 
 package dagger.hilt.processor.internal.aggregateddeps;
 
-import androidx.room.compiler.processing.JavaPoetExtKt;
-import androidx.room.compiler.processing.XFiler.Mode;
-import androidx.room.compiler.processing.XProcessingEnv;
+import androidx.room3.compiler.processing.JavaPoetExtKt;
+import androidx.room3.compiler.processing.XFiler.Mode;
+import androidx.room3.compiler.processing.XProcessingEnv;
 import com.squareup.javapoet.JavaFile;
 import com.squareup.javapoet.TypeSpec;
 import dagger.hilt.processor.internal.Processors;
@@ -39,21 +39,24 @@ final class PkgPrivateEntryPointGenerator {
     this.metadata = metadata;
   }
 
-  // This method creates the following generated code for an EntryPoint in pkg.MyEntryPoint that is
-  // package
-  // private
-  //
-  // package pkg; //same package
-  //
-  // import dagger.hilt.InstallIn;
-  // import dagger.hilt.EntryPoint;;
-  // import javax.annotation.Generated;
-  //
-  // @Generated("dagger.hilt.processor.internal.aggregateddeps.PkgPrivateEntryPointGenerator")
-  // @InstallIn(InstallIn.Component.ACTIVITY)
-  // @EntryPoint
-  // public final class HiltWrapper_MyEntryPoint extends MyEntryPoint  {
-  // }
+  /**
+   * This method creates the following generated code for an {@code EntryPoint} in {@code
+   * pkg.MyEntryPoint} that is package-private:
+   *
+   * <pre>{@code
+   * package pkg; // same package
+   *
+   * import dagger.hilt.InstallIn;
+   * import dagger.hilt.EntryPoint;
+   * import javax.annotation.Generated;
+   *
+   * @Generated("dagger.hilt.processor.internal.aggregateddeps.PkgPrivateEntryPointGenerator")
+   * @InstallIn(InstallIn.Component.ACTIVITY)
+   * @EntryPoint
+   * public final class HiltWrapper_MyEntryPoint extends MyEntryPoint {
+   * }
+   * }</pre>
+   */
   void generate() throws IOException {
 
     TypeSpec.Builder entryPointInterfaceBuilder =

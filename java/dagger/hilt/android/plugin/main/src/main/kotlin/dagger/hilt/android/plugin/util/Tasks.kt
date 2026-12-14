@@ -16,99 +16,92 @@
 
 package dagger.hilt.android.plugin.util
 
+import com.android.build.api.variant.Component
 import com.android.build.api.variant.ComponentIdentity
 import com.google.devtools.ksp.gradle.KspAATask
-import com.google.devtools.ksp.gradle.KspTask
-import kotlin.reflect.KClass
 import org.gradle.api.Project
-import org.gradle.api.Task
-import org.gradle.api.tasks.compile.JavaCompile
 import org.gradle.process.CommandLineArgumentProvider
 import org.jetbrains.kotlin.gradle.internal.KaptTask
 
 internal fun addJavaTaskProcessorOptions(
-  project: Project,
-  variantIdentity: ComponentIdentity,
-  produceArgProvider: (Task) -> CommandLineArgumentProvider
-) = project.tasks.withType(JavaCompile::class.java).configureEach { task ->
-  if (task.name == "compile${variantIdentity.name.capitalize()}JavaWithJavac") {
-    task.options.compilerArgumentProviders.add(produceArgProvider.invoke(task))
-  }
+  variant: Component,
+  argProvider: CommandLineArgumentProvider,
+) {
+  variant.javaCompilation?.annotationProcessor?.argumentProviders?.add(argProvider)
 }
 
 internal fun addKaptTaskProcessorOptions(
   project: Project,
   variantIdentity: ComponentIdentity,
-  produceArgProvider: (Task) -> CommandLineArgumentProvider
-) = project.plugins.withId("kotlin-kapt") {
-  checkClass("org.jetbrains.kotlin.gradle.internal.KaptTask") {
-    """
-    The KAPT plugin was detected to be applied but its task class could not be found.
+  argProvider: CommandLineArgumentProvider,
+) =
+  project.plugins.withId("com.android.legacy-kapt") {
+    checkClass("org.jetbrains.kotlin.gradle.internal.KaptTask") {
+      """
+      The KAPT plugin was detected to be applied but its task class could not be found.
 
-    This is an indicator that the Hilt Gradle Plugin is using a different class loader because
-    it was declared at the root while KAPT was declared in a sub-project. To fix this, declare
-    both plugins in the same scope, i.e. either at the root (without applying them) or at the
-    sub-projects.
-    """.trimIndent()
-  }
-  project.tasks.withType(KaptTask::class.java).configureEach { task ->
-    if (task.name == "kapt${variantIdentity.name.capitalize()}Kotlin" ||
-        // Task names in shared/src/AndroidMain in KMP projects has a platform suffix.
-        task.name == "kapt${variantIdentity.name.capitalize()}KotlinAndroid") {
-      val argProvider = produceArgProvider.invoke(task)
-      // TODO: Update once KT-58009 is fixed.
-      try {
-        // Because of KT-58009, we need to add a `listOf(argProvider)` instead
-        // of `argProvider`.
-        @Suppress("DEPRECATION") // b/418799397
-        task.annotationProcessorOptionProviders.add(listOf(argProvider))
-      } catch (e: Throwable) {
-        // Once KT-58009 is fixed, adding `listOf(argProvider)` will fail, we will
-        // pass `argProvider` instead, which is the correct way.
-        @Suppress("DEPRECATION") // b/418799397
-        task.annotationProcessorOptionProviders.add(argProvider)
+      This is an indicator that the Hilt Gradle Plugin is using a different class loader because
+      it was declared at the root while KAPT was declared in a sub-project. To fix this, declare
+      both plugins in the same scope, i.e. either at the root (without applying them) or at the
+      sub-projects.
+      """
+        .trimIndent()
+    }
+    project.tasks.withType(KaptTask::class.java).configureEach { task ->
+      if (
+        task.name == "kapt${variantIdentity.name.capitalize()}Kotlin" ||
+          // Task names in shared/src/AndroidMain in KMP projects has a platform suffix.
+          task.name == "kapt${variantIdentity.name.capitalize()}KotlinAndroid"
+      ) {
+        // TODO: Update once KT-58009 is fixed.
+        try {
+          // Because of KT-58009, we need to add a `listOf(argProvider)` instead
+          // of `argProvider`.
+          @Suppress("DEPRECATION") // b/418799397
+          task.annotationProcessorOptionProviders.add(listOf(argProvider))
+        } catch (e: Throwable) {
+          // Once KT-58009 is fixed, adding `listOf(argProvider)` will fail, we will
+          // pass `argProvider` instead, which is the correct way.
+          @Suppress("DEPRECATION") // b/418799397
+          task.annotationProcessorOptionProviders.add(argProvider)
+        }
       }
     }
   }
-}
 
 internal fun addKspTaskProcessorOptions(
   project: Project,
   variantIdentity: ComponentIdentity,
-  produceArgProvider: (Task) -> CommandLineArgumentProvider
-) = project.plugins.withId("com.google.devtools.ksp") {
-  check(kspOneTaskClass != null || kspTwoTaskClass != null) {
-    """
-    The KSP plugin was detected to be applied but its task class could not be found.
+  argProvider: CommandLineArgumentProvider,
+) =
+  project.plugins.withId("com.google.devtools.ksp") {
+    checkClass("com.google.devtools.ksp.gradle.KspAATask") {
+      """
+      The KSP plugin was detected to be applied but its task class could not be found.
 
-    This is an indicator that the Hilt Gradle Plugin is using a different class loader because
-    it was declared at the root while KSP was declared in a sub-project. To fix this, declare
-    both plugins in the same scope, i.e. either at the root (without applying them) or at the
-    sub-projects.
+      This is an indicator that the Hilt Gradle Plugin is using a different class loader because
+      it was declared at the root while KSP was declared in a sub-project. To fix this, declare
+      both plugins in the same scope, i.e. either at the root (without applying them) or at the
+      sub-projects.
 
-    See https://github.com/google/dagger/issues/3965 for more details.
-    """.trimIndent()
-  }
-  fun <T : Task> configureEach(
-    kclass: KClass<T>,
-    block: T.(CommandLineArgumentProvider) -> Unit
-  ) {
-    project.tasks.withType(kclass.java).configureEach { task ->
-      if (task.name == "ksp${variantIdentity.name.capitalize()}Kotlin" ||
-        // Task names in shared/src/AndroidMain in KMP projects has a platform suffix.
-        task.name == "ksp${variantIdentity.name.capitalize()}KotlinAndroid") {
-        val argProvider = produceArgProvider.invoke(task)
-        task.block(argProvider)
+      See https://github.com/google/dagger/issues/3965 for more details.
+      """
+        .trimIndent()
+    }
+    val variantName = variantIdentity.name.capitalize()
+    project.tasks.withType(KspAATask::class.java).configureEach { task ->
+      if (
+        task.name == "ksp${variantName}Kotlin" ||
+          // Task names in shared/src/AndroidMain in KMP projects has a platform suffix.
+          task.name == "ksp${variantName}KotlinAndroid" ||
+          // Task names in com.android.kotlin.multiplatform.library projects have no Kotlin suffix
+          // (e.g. kspAndroidMain, kspAndroidHostTest, kspAndroidDeviceTest).
+          task.name == "ksp$variantName"
+      ) {
+        task.commandLineArgumentProviders.add(argProvider)
       }
     }
   }
-  if (kspOneTaskClass != null) {
-    configureEach(KspTask::class) { commandLineArgumentProviders.add(it) }
-  }
-  if (kspTwoTaskClass != null) {
-    configureEach(KspAATask::class) { commandLineArgumentProviders.add(it) }
-  }
-}
 
 private inline fun checkClass(fqn: String, msg: () -> String) {
   try {
@@ -117,22 +110,3 @@ private inline fun checkClass(fqn: String, msg: () -> String) {
     throw IllegalStateException(msg.invoke(), ex)
   }
 }
-
-private val kspOneTaskClass =
-  try {
-    Class.forName("com.google.devtools.ksp.gradle.KspTask")
-  } catch (ex: ClassNotFoundException) {
-    null
-  }
-
-private val kspTwoTaskClass =
-  try {
-    Class.forName("com.google.devtools.ksp.gradle.KspAATask")
-  } catch (ex: ClassNotFoundException) {
-    null
-  }
-
-internal fun Task.isKspTask() =
-  kspOneTaskClass?.isAssignableFrom(this::class.java) == true ||
-    kspTwoTaskClass?.isAssignableFrom(this::class.java) == true
-

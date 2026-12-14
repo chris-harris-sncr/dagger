@@ -16,28 +16,26 @@
 
 package dagger.hilt.android.processor.internal.androidentrypoint;
 
-import static androidx.room.compiler.processing.JavaPoetExtKt.toAnnotationSpec;
+import static androidx.room3.compiler.processing.JavaPoetExtKt.toAnnotationSpec;
 import static com.google.common.collect.Iterables.getOnlyElement;
 import static dagger.internal.codegen.extension.DaggerCollectors.toOptional;
 import static dagger.internal.codegen.extension.DaggerStreams.toImmutableList;
 import static dagger.internal.codegen.extension.DaggerStreams.toImmutableSet;
 import static dagger.internal.codegen.xprocessing.XElements.getSimpleName;
 import static java.util.stream.Collectors.joining;
-import static kotlin.streams.jdk8.StreamsKt.asStream;
 
-import androidx.room.compiler.processing.JavaPoetExtKt;
-import androidx.room.compiler.processing.XAnnotation;
-import androidx.room.compiler.processing.XConstructorElement;
-import androidx.room.compiler.processing.XElement;
-import androidx.room.compiler.processing.XMethodElement;
-import androidx.room.compiler.processing.XType;
-import androidx.room.compiler.processing.XTypeElement;
-import androidx.room.compiler.processing.XVariableElement;
+import androidx.room3.compiler.processing.JavaPoetExtKt;
+import androidx.room3.compiler.processing.XAnnotation;
+import androidx.room3.compiler.processing.XConstructorElement;
+import androidx.room3.compiler.processing.XElement;
+import androidx.room3.compiler.processing.XMethodElement;
+import androidx.room3.compiler.processing.XType;
+import androidx.room3.compiler.processing.XTypeElement;
+import androidx.room3.compiler.processing.XVariableElement;
 import com.google.common.base.Preconditions;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
-import com.google.common.collect.Iterables;
 import com.squareup.javapoet.AnnotationSpec;
 import com.squareup.javapoet.ClassName;
 import com.squareup.javapoet.CodeBlock;
@@ -49,8 +47,8 @@ import com.squareup.javapoet.TypeSpec;
 import dagger.hilt.android.processor.internal.AndroidClassNames;
 import dagger.hilt.android.processor.internal.androidentrypoint.AndroidEntryPointMetadata.AndroidType;
 import dagger.hilt.processor.internal.ClassNames;
-import dagger.hilt.processor.internal.MethodSignature;
 import dagger.hilt.processor.internal.Processors;
+import dagger.internal.codegen.xprocessing.MethodSignature;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.Collectors;
@@ -166,11 +164,15 @@ final class Generators {
    * Returns a {@link MethodSpec} for a constructor matching the given {@link XConstructorElement}
    * constructor signature, and just calls super. If the constructor is {@link
    * android.annotation.TargetApi} guarded, adds the TargetApi as well.
+   *
+   * <p>Example:
+   *
+   * <pre>{@code
+   * Foo(Param1 param1, Param2 param2) {
+   *   super(param1, param2);
+   * }
+   * }</pre>
    */
-  // Example:
-  //   Foo(Param1 param1, Param2 param2) {
-  //     super(param1, param2);
-  //   }
   static MethodSpec copyConstructor(XConstructorElement constructor) {
     return copyConstructor(constructor, CodeBlock.builder().build());
   }
@@ -229,10 +231,16 @@ final class Generators {
     }
   }
 
-  // @Override
-  // public CompT generatedComponent() {
-  //   return componentManager().generatedComponent();
-  // }
+  /**
+   * Adds the {@code generatedComponent} override delegating to the component manager.
+   *
+   * <pre>{@code
+   * @Override
+   * public CompT generatedComponent() {
+   *   return componentManager().generatedComponent();
+   * }
+   * }</pre>
+   */
   static void addComponentOverride(AndroidEntryPointMetadata metadata, TypeSpec.Builder builder) {
     if (metadata.overridesAndroidEntryPointClass()) {
       // We don't need to override this method if we are extending a Hilt type.
@@ -269,25 +277,39 @@ final class Generators {
   /** Returns the nearest super class method for the given method signature. */
   static XMethodElement nearestSuperClassMethod(
       MethodSignature methodSignature, AndroidEntryPointMetadata metadata) {
-    ImmutableList<XMethodElement> methodOnBaseElement =
-        asStream(metadata.baseElement().getAllMethods())
-            .filter(method -> MethodSignature.of(method).equals(methodSignature))
-            .collect(toImmutableList());
-    Preconditions.checkState(methodOnBaseElement.size() >= 1);
-    return Iterables.getLast(methodOnBaseElement);
+    // We do a top-down traversal of the class hierarchy, looking for the first matching method.
+    // We purposely avoid getAllMethods() since it resolves more than we typically need here.
+    XTypeElement currentClass = metadata.baseElement();
+    while (currentClass != null) {
+      for (XMethodElement method : currentClass.getDeclaredMethods()) {
+        if (MethodSignature.of(method).equals(methodSignature)) {
+          return method;
+        }
+      }
+      XType superClass = currentClass.getSuperClass();
+      currentClass = superClass != null ? superClass.getTypeElement() : null;
+    }
+
+    throw new IllegalStateException("Method not found for signature: " + methodSignature);
   }
 
-  // @Override
-  // public FragmentComponentManager componentManager() {
-  //   if (componentManager == null) {
-  //     synchronize (componentManagerLock) {
-  //       if (componentManager == null) {
-  //         componentManager = createComponentManager();
-  //       }
-  //     }
-  //   }
-  //   return componentManager;
-  // }
+  /**
+   * Adds the {@code componentManager} getter and supporting lock and creation members.
+   *
+   * <pre>{@code
+   * @Override
+   * public FragmentComponentManager componentManager() {
+   *   if (componentManager == null) {
+   *     synchronize (componentManagerLock) {
+   *       if (componentManager == null) {
+   *         componentManager = createComponentManager();
+   *       }
+   *     }
+   *   }
+   *   return componentManager;
+   * }
+   * }</pre>
+   */
   private static void addComponentManagerMethods(
       AndroidEntryPointMetadata metadata, TypeSpec.Builder typeSpecBuilder) {
     if (metadata.overridesAndroidEntryPointClass()) {
@@ -331,9 +353,15 @@ final class Generators {
     typeSpecBuilder.addMethod(methodSpecBuilder.build());
   }
 
-  // protected FragmentComponentManager createComponentManager() {
-  //   return new FragmentComponentManager(initArgs);
-  // }
+  /**
+   * Returns the {@code createComponentManager} factory method.
+   *
+   * <pre>{@code
+   * protected FragmentComponentManager createComponentManager() {
+   *   return new FragmentComponentManager(initArgs);
+   * }
+   * }</pre>
+   */
   private static MethodSpec createComponentManagerMethod(AndroidEntryPointMetadata metadata) {
     Preconditions.checkState(
         metadata.componentManagerInitArgs().isPresent(),
@@ -349,7 +377,13 @@ final class Generators {
         .build();
   }
 
-  // private volatile ComponentManager componentManager;
+  /**
+   * Returns the {@code componentManager} field specification.
+   *
+   * <pre>{@code
+   * private volatile ComponentManager componentManager;
+   * }</pre>
+   */
   private static FieldSpec componentManagerField(AndroidEntryPointMetadata metadata) {
     ParameterSpec managerParam = metadata.componentManagerParam();
     FieldSpec.Builder builder = FieldSpec.builder(managerParam.type, managerParam.name)
@@ -363,7 +397,13 @@ final class Generators {
     return builder.build();
   }
 
-  // private final Object componentManagerLock = new Object();
+  /**
+   * Returns the {@code componentManagerLock} field specification.
+   *
+   * <pre>{@code
+   * private final Object componentManagerLock = new Object();
+   * }</pre>
+   */
   private static FieldSpec componentManagerLockField() {
     return FieldSpec.builder(TypeName.get(Object.class), "componentManagerLock")
         .addModifiers(Modifier.PRIVATE, Modifier.FINAL)
@@ -371,12 +411,18 @@ final class Generators {
         .build();
   }
 
-  // protected void inject() {
-  //   if (!injected) {
-  //     generatedComponent().inject$CLASS(($CLASS) this);
-  //     injected = true;
-  //   }
-  // }
+  /**
+   * Adds the {@code inject} method and optional-injection helpers.
+   *
+   * <pre>{@code
+   * protected void inject() {
+   *   if (!injected) {
+   *     injected = true;
+   *     generatedComponent().inject$CLASS(($CLASS) this);
+   *   }
+   * }
+   * }</pre>
+   */
   private static void addInjectAndMaybeOptionalInjectMethod(
       AndroidEntryPointMetadata metadata, TypeSpec.Builder typeSpecBuilder) {
     MethodSpec.Builder methodSpecBuilder = MethodSpec.methodBuilder("inject")
@@ -557,7 +603,13 @@ final class Generators {
     return false;
   }
 
-  // private boolean injected = false;
+  /**
+   * Returns the {@code injected} guard field specification.
+   *
+   * <pre>{@code
+   * private boolean injected = false;
+   * }</pre>
+   */
   private static FieldSpec injectedField(AndroidEntryPointMetadata metadata) {
     FieldSpec.Builder builder = FieldSpec.builder(TypeName.BOOLEAN, "injected")
         .addModifiers(Modifier.PRIVATE);
@@ -575,7 +627,13 @@ final class Generators {
     return builder.build();
   }
 
-  // private final Object injectedLock = new Object();
+  /**
+   * Returns the {@code injectedLock} field specification.
+   *
+   * <pre>{@code
+   * private final Object injectedLock = new Object();
+   * }</pre>
+   */
   private static FieldSpec injectedLockField() {
     return FieldSpec.builder(TypeName.OBJECT, "injectedLock")
         .addModifiers(Modifier.PRIVATE, Modifier.FINAL)

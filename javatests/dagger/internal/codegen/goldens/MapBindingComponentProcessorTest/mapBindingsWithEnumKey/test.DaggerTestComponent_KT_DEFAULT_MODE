@@ -58,12 +58,12 @@ final class DaggerTestComponent {
       if (mapModuleTwo == null) {
         this.mapModuleTwo = new MapModuleTwo();
       }
-      return new TestComponentImpl(mapModuleOne, mapModuleTwo);
+      return new ComponentImpl(mapModuleOne, mapModuleTwo);
     }
   }
 
-  private static final class TestComponentImpl implements TestComponent {
-    private final TestComponentImpl testComponentImpl = this;
+  private static final class ComponentImpl implements TestComponent {
+    private final ComponentImpl componentImpl = this;
 
     /**
      * {@code Provider<Handler>}
@@ -80,7 +80,7 @@ final class DaggerTestComponent {
      */
     Provider<?> mapOfPathEnumAndProviderOfHandlerProvider;
 
-    TestComponentImpl(MapModuleOne mapModuleOneParam, MapModuleTwo mapModuleTwoParam) {
+    ComponentImpl(MapModuleOne mapModuleOneParam, MapModuleTwo mapModuleTwoParam) {
 
       initialize(mapModuleOneParam, mapModuleTwoParam);
 
@@ -97,8 +97,8 @@ final class DaggerTestComponent {
     MapProviderFactory<Object, Object> mapOfPathEnumAndProviderOfHandlerBuilder(
         MapModuleOne mapModuleOneParam, MapModuleTwo mapModuleTwoParam) {
       MapProviderFactory.Builder<Object, Object> builder = MapProviderFactory.builder(2);
-      builder.put(PathEnum.ADMIN, (Provider<Object>) (provideAdminHandlerProvider));
-      builder.put(PathEnum.LOGIN, (Provider<Object>) (provideLoginHandlerProvider));
+      builder.put(PathEnum.ADMIN, provideAdminHandlerProvider);
+      builder.put(PathEnum.LOGIN, provideLoginHandlerProvider);
       return builder.build();
     }
 

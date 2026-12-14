@@ -16,14 +16,15 @@
 
 package dagger.hilt.processor.internal.earlyentrypoint;
 
-import static androidx.room.compiler.processing.compat.XConverters.getProcessingEnv;
+import static androidx.room3.compiler.processing.compat.XConverters.getProcessingEnv;
 import static dagger.internal.codegen.extension.DaggerStreams.toImmutableSet;
 
-import androidx.room.compiler.processing.XAnnotation;
-import androidx.room.compiler.processing.XProcessingEnv;
-import androidx.room.compiler.processing.XTypeElement;
+import androidx.room3.compiler.processing.XAnnotation;
+import androidx.room3.compiler.processing.XProcessingEnv;
+import androidx.room3.compiler.processing.XTypeElement;
 import com.google.auto.value.AutoValue;
 import com.google.common.collect.ImmutableSet;
+import com.squareup.javapoet.ClassName;
 import dagger.hilt.processor.internal.AggregatedElements;
 import dagger.hilt.processor.internal.ClassNames;
 import dagger.hilt.processor.internal.root.ir.AggregatedEarlyEntryPointIr;
@@ -35,40 +36,35 @@ import dagger.hilt.processor.internal.root.ir.AggregatedEarlyEntryPointIr;
 @AutoValue
 public abstract class AggregatedEarlyEntryPointMetadata {
 
-  /** Returns the aggregating element */
-  public abstract XTypeElement aggregatingElement();
+  /** Returns the name of the aggregating element. */
+  public abstract ClassName name();
 
   /** Returns the element annotated with {@link dagger.hilt.android.EarlyEntryPoint}. */
-  public abstract XTypeElement earlyEntryPoint();
-
-  /** Returns metadata for all aggregated elements in the aggregating package. */
-  public static ImmutableSet<AggregatedEarlyEntryPointMetadata> from(XProcessingEnv env) {
-    return from(
-        AggregatedElements.from(
-            ClassNames.AGGREGATED_EARLY_ENTRY_POINT_PACKAGE,
-            ClassNames.AGGREGATED_EARLY_ENTRY_POINT,
-            env));
-  }
-
-  /** Returns metadata for each aggregated element. */
-  public static ImmutableSet<AggregatedEarlyEntryPointMetadata> from(
-      ImmutableSet<XTypeElement> aggregatedElements) {
-    return aggregatedElements.stream()
-        .map(aggregatedElement -> create(aggregatedElement, getProcessingEnv(aggregatedElement)))
-        .collect(toImmutableSet());
-  }
+  public abstract ClassName earlyEntryPointName();
 
   public static AggregatedEarlyEntryPointIr toIr(AggregatedEarlyEntryPointMetadata metadata) {
     return new AggregatedEarlyEntryPointIr(
-        metadata.aggregatingElement().getClassName(),
-        metadata.earlyEntryPoint().getClassName().canonicalName());
+        metadata.name(), metadata.earlyEntryPointName().canonicalName());
   }
 
-  private static AggregatedEarlyEntryPointMetadata create(
-      XTypeElement element, XProcessingEnv env) {
+  /** Returns metadata for all aggregated elements in the aggregating package. */
+  public static ImmutableSet<AggregatedEarlyEntryPointMetadata> from(XProcessingEnv env) {
+    return AggregatedElements.from(
+            ClassNames.AGGREGATED_EARLY_ENTRY_POINT_PACKAGE,
+            ClassNames.AGGREGATED_EARLY_ENTRY_POINT,
+            env)
+        .stream()
+        .map(AggregatedEarlyEntryPointMetadata::from)
+        .collect(toImmutableSet());
+  }
+
+  /** Returns metadata for the given aggregated element. */
+  public static AggregatedEarlyEntryPointMetadata from(XTypeElement element) {
+    XProcessingEnv env = getProcessingEnv(element);
     XAnnotation annotation = element.getAnnotation(ClassNames.AGGREGATED_EARLY_ENTRY_POINT);
 
     return new AutoValue_AggregatedEarlyEntryPointMetadata(
-        element, env.requireTypeElement(annotation.getAsString("earlyEntryPoint")));
+        element.getClassName(),
+        env.requireTypeElement(annotation.getAsString("earlyEntryPoint")).getClassName());
   }
 }

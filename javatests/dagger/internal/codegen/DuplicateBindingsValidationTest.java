@@ -19,8 +19,8 @@ package dagger.internal.codegen;
 import static dagger.internal.codegen.TestUtils.message;
 import static org.junit.Assume.assumeFalse;
 
-import androidx.room.compiler.processing.XProcessingEnv;
-import androidx.room.compiler.processing.util.Source;
+import androidx.room3.compiler.processing.XProcessingEnv;
+import androidx.room3.compiler.processing.util.Source;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import dagger.testing.compile.CompilerTests;
@@ -739,15 +739,18 @@ public class DuplicateBindingsValidationTest {
                       "    @Provides Object test.B.BModule.abConflict()");
               if (fullBindingGraphValidation) {
                 subject.hasErrorCount(2);
-                subject.hasErrorContaining("test.A.AModule has errors")
+                subject
+                    .hasErrorContaining(errorMessage)
                     .onSource(aComponent)
-                    .onLineContaining("@Component(");
-                subject.hasErrorContaining(errorMessage)
+                    .onLineContaining("interface A {");
+                subject
+                    .hasErrorContaining(errorMessage)
                     .onSource(aComponent)
                     .onLineContaining("class AModule");
               } else {
                 subject.hasErrorCount(1);
-                subject.hasErrorContaining(errorMessage)
+                subject
+                    .hasErrorContaining(errorMessage)
                     .onSource(aComponent)
                     .onLineContaining("interface A {");
               }
@@ -834,15 +837,18 @@ public class DuplicateBindingsValidationTest {
                       "    @Provides Object test.C.CModule.acConflict()");
               if (fullBindingGraphValidation) {
                 subject.hasErrorCount(2);
-                subject.hasErrorContaining("test.A.AModule has errors")
+                subject
+                    .hasErrorContaining(errorMessage)
                     .onSource(aComponent)
-                    .onLineContaining("@Component(");
-                subject.hasErrorContaining(errorMessage)
+                    .onLineContaining("interface A {");
+                subject
+                    .hasErrorContaining(errorMessage)
                     .onSource(aComponent)
                     .onLineContaining("class AModule");
               } else {
                 subject.hasErrorCount(1);
-                subject.hasErrorContaining(errorMessage)
+                subject
+                    .hasErrorContaining(errorMessage)
                     .onSource(aComponent)
                     .onLineContaining("interface A {");
               }
@@ -923,16 +929,23 @@ public class DuplicateBindingsValidationTest {
                       "    @Provides Object test.B.BModule.bcConflict()",
                       "    @Provides Object test.C.CModule.bcConflict()");
               if (fullBindingGraphValidation) {
-                subject.hasErrorCount(2);
-                subject.hasErrorContaining("test.B.BModule has errors")
+                subject.hasErrorCount(3);
+                subject
+                    .hasErrorContaining(errorMessage)
+                    .onSource(aComponent)
+                    .onLineContaining("interface A {");
+                subject
+                    .hasErrorContaining(errorMessage)
                     .onSource(bComponent)
-                    .onLineContaining("@Subcomponent(modules = B.BModule.class)");
-                subject.hasErrorContaining(errorMessage)
+                    .onLineContaining("interface B {");
+                subject
+                    .hasErrorContaining(errorMessage)
                     .onSource(bComponent)
                     .onLineContaining("class BModule");
               } else {
                 subject.hasErrorCount(1);
-                subject.hasErrorContaining(errorMessage)
+                subject
+                    .hasErrorContaining(errorMessage)
                     .onSource(aComponent)
                     .onLineContaining("interface A {");
               }

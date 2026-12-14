@@ -16,9 +16,9 @@
 
 package dagger.hilt.android.processor.internal.androidentrypoint;
 
-import androidx.room.compiler.processing.JavaPoetExtKt;
-import androidx.room.compiler.processing.XFiler;
-import androidx.room.compiler.processing.XProcessingEnv;
+import androidx.room3.compiler.processing.JavaPoetExtKt;
+import androidx.room3.compiler.processing.XFiler;
+import androidx.room3.compiler.processing.XProcessingEnv;
 import com.squareup.javapoet.ClassName;
 import com.squareup.javapoet.JavaFile;
 import com.squareup.javapoet.MethodSpec;
@@ -30,7 +30,6 @@ import javax.lang.model.element.Modifier;
 
 /** Generates an entry point that allows for injection of the given activity */
 public final class InjectorEntryPointGenerator {
-
   private final XProcessingEnv env;
   private final AndroidEntryPointMetadata metadata;
 
@@ -39,11 +38,17 @@ public final class InjectorEntryPointGenerator {
     this.metadata = metadata;
   }
 
-  // @Generated("InjectorEntryPointGenerator")
-  // @InstallIn({$SCOPES})
-  // public interface FooActivity_GeneratedInjector {
-  //   void injectFoo(FooActivity foo);
-  // }
+  /**
+   * Generates the {@code _GeneratedInjector} entry point interface.
+   *
+   * <pre>{@code
+   * @Generated("InjectorEntryPointGenerator")
+   * @InstallIn({$SCOPES})
+   * public interface FooActivity_GeneratedInjector {
+   *   void injectFoo(FooActivity foo);
+   * }
+   * }</pre>
+   */
   public void generate() throws IOException {
     ClassName name = metadata.injectorClassName();
     TypeSpec.Builder builder =

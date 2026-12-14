@@ -20,13 +20,14 @@ import static com.google.common.collect.Iterables.getOnlyElement;
 import static dagger.android.processor.AndroidMapKeys.injectedTypeFromMapKey;
 import static dagger.internal.codegen.xprocessing.XTypes.toStableString;
 
-import androidx.room.compiler.codegen.XClassName;
-import androidx.room.compiler.processing.XAnnotation;
-import androidx.room.compiler.processing.XElement;
-import androidx.room.compiler.processing.XMethodElement;
-import androidx.room.compiler.processing.XProcessingEnv;
-import androidx.room.compiler.processing.XType;
-import androidx.room.compiler.processing.XTypeElement;
+import androidx.room3.compiler.codegen.XClassName;
+import androidx.room3.compiler.processing.XAnnotation;
+import androidx.room3.compiler.processing.XElement;
+import androidx.room3.compiler.processing.XMethodElement;
+import androidx.room3.compiler.processing.XProcessingEnv;
+import androidx.room3.compiler.processing.XType;
+import androidx.room3.compiler.processing.XTypeArgument;
+import androidx.room3.compiler.processing.XTypeElement;
 import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Sets;
 import dagger.internal.codegen.xprocessing.XElements;
@@ -150,6 +151,11 @@ final class AndroidMapKeyProcessingStep extends BaseProcessingStep {
               method,
               annotation);
     }
+  }
+
+  /** Returns a {@link XType} for {@code AndroidInjector.Factory<implementationType>}. */
+  private XType injectorFactoryOf(XTypeArgument implementationType) {
+    return processingEnv.getDeclaredType(factoryElement(), implementationType);
   }
 
   /** Returns a {@link XType} for {@code AndroidInjector.Factory<implementationType>}. */

@@ -26,17 +26,18 @@ import static javax.lang.model.element.Modifier.ABSTRACT;
 import static javax.lang.model.element.Modifier.PRIVATE;
 import static javax.lang.model.element.Modifier.STATIC;
 
-import androidx.room.compiler.codegen.XClassName;
-import androidx.room.compiler.codegen.XFunSpec;
-import androidx.room.compiler.codegen.XTypeSpec;
-import androidx.room.compiler.processing.XElement;
-import androidx.room.compiler.processing.XFiler;
-import androidx.room.compiler.processing.XProcessingEnv;
-import androidx.room.compiler.processing.XTypeElement;
+import androidx.room3.compiler.codegen.XClassName;
+import androidx.room3.compiler.codegen.XFunSpec;
+import androidx.room3.compiler.codegen.XTypeSpec;
+import androidx.room3.compiler.processing.XElement;
+import androidx.room3.compiler.processing.XFiler;
+import androidx.room3.compiler.processing.XProcessingEnv;
+import androidx.room3.compiler.processing.XTypeElement;
 import com.google.common.collect.ImmutableList;
 import dagger.internal.codegen.base.SourceFileGenerator;
 import dagger.internal.codegen.binding.MonitoringModules;
 import dagger.internal.codegen.xprocessing.XTypeNames;
+import dagger.internal.codegen.xprocessing.XTypeSpecs;
 import javax.inject.Inject;
 
 /** Generates a monitoring module for use with production components. */
@@ -61,14 +62,14 @@ final class MonitoringModuleGenerator extends SourceFileGenerator<XTypeElement> 
   public ImmutableList<XTypeSpec> topLevelTypes(XTypeElement componentElement) {
     XClassName name = generatedMonitoringModuleName(componentElement);
     monitoringModules.add(name);
-    return ImmutableList.of(
+    XTypeSpecs.Builder builder =
         classBuilder(name)
             .addAnnotation(XTypeNames.MODULE)
             .addModifiers(ABSTRACT)
             .addFunction(privateConstructor())
             .addFunction(setOfFactories())
-            .addFunction(monitor(componentElement))
-            .build());
+            .addFunction(monitor(componentElement));
+    return ImmutableList.of(builder.build());
   }
 
   private XFunSpec privateConstructor() {

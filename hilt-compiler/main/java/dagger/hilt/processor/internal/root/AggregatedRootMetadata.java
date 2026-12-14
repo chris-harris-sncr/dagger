@@ -16,11 +16,12 @@
 
 package dagger.hilt.processor.internal.root;
 
+import static androidx.room3.compiler.processing.compat.XConverters.getProcessingEnv;
 import static dagger.internal.codegen.extension.DaggerStreams.toImmutableSet;
 
-import androidx.room.compiler.processing.XAnnotation;
-import androidx.room.compiler.processing.XProcessingEnv;
-import androidx.room.compiler.processing.XTypeElement;
+import androidx.room3.compiler.processing.XAnnotation;
+import androidx.room3.compiler.processing.XProcessingEnv;
+import androidx.room3.compiler.processing.XTypeElement;
 import com.google.auto.value.AutoValue;
 import com.google.auto.value.extension.memoized.Memoized;
 import com.google.common.collect.ImmutableSet;
@@ -36,8 +37,8 @@ import java.util.List;
 @AutoValue
 abstract class AggregatedRootMetadata {
 
-  /** Returns the aggregating element */
-  public abstract XTypeElement aggregatingElement();
+  /** Returns the name of the aggregating element. */
+  public abstract ClassName name();
 
   /** Returns the element that was annotated with the root annotation. */
   abstract XTypeElement rootElement();
@@ -46,10 +47,10 @@ abstract class AggregatedRootMetadata {
    * Returns the originating root element. In most cases this will be the same as {@link
    * #rootElement()}.
    */
-  abstract XTypeElement originatingRootElement();
+  abstract ClassName originatingRootName();
 
-  /** Returns the root annotation as an element. */
-  abstract XTypeElement rootAnnotation();
+  /** Returns the root annotation class name. */
+  abstract ClassName rootAnnotationName();
 
   /** Returns the name of the root component for this root. */
   abstract ClassName rootComponentName();
@@ -62,41 +63,36 @@ abstract class AggregatedRootMetadata {
     return RootType.of(rootElement());
   }
 
-  static ImmutableSet<AggregatedRootMetadata> from(XProcessingEnv env) {
-    return from(
-        AggregatedElements.from(
-            ClassNames.AGGREGATED_ROOT_PACKAGE, ClassNames.AGGREGATED_ROOT, env),
-        env);
-  }
-
-  /** Returns metadata for each aggregated element. */
-  public static ImmutableSet<AggregatedRootMetadata> from(
-      ImmutableSet<XTypeElement> aggregatedElements, XProcessingEnv env) {
-    return aggregatedElements.stream()
-        .map(aggregatedElement -> create(aggregatedElement, env))
-        .collect(toImmutableSet());
-  }
-
   public static AggregatedRootIr toIr(AggregatedRootMetadata metadata) {
     return new AggregatedRootIr(
-        metadata.aggregatingElement().getClassName(),
+        metadata.name(),
         metadata.rootElement().getClassName(),
-        metadata.originatingRootElement().getClassName(),
-        metadata.rootAnnotation().getClassName(),
+        metadata.originatingRootName(),
+        metadata.rootAnnotationName(),
         metadata.rootComponentName(),
         metadata.allowsSharingComponent());
   }
 
-  private static AggregatedRootMetadata create(XTypeElement element, XProcessingEnv env) {
+  static ImmutableSet<AggregatedRootMetadata> from(XProcessingEnv env) {
+    return AggregatedElements.from(
+            ClassNames.AGGREGATED_ROOT_PACKAGE, ClassNames.AGGREGATED_ROOT, env)
+        .stream()
+        .map(AggregatedRootMetadata::from)
+        .collect(toImmutableSet());
+  }
+
+  /** Returns metadata for the given aggregated element. */
+  public static AggregatedRootMetadata from(XTypeElement element) {
+    XProcessingEnv env = getProcessingEnv(element);
     XAnnotation annotation = element.getAnnotation(ClassNames.AGGREGATED_ROOT);
 
     XTypeElement rootElement = env.requireTypeElement(annotation.getAsString("root"));
     boolean allowSharingComponent = true;
     return new AutoValue_AggregatedRootMetadata(
-        element,
+        element.getClassName(),
         rootElement,
-        env.requireTypeElement(annotation.getAsString("originatingRoot")),
-        annotation.getAsType("rootAnnotation").getTypeElement(),
+        env.requireTypeElement(annotation.getAsString("originatingRoot")).getClassName(),
+        annotation.getAsType("rootAnnotation").getTypeElement().getClassName(),
         parseRootComponentClassName(
             annotation.getAsString("rootComponentPackage"),
             annotation.getAsStringList("rootComponentSimpleNames")),

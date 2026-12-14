@@ -83,10 +83,11 @@ class BuildCacheTest(private val enableAggregatingTask: Boolean) {
     val cacheableTasks: List<String> =
       mutableListOf<String>().apply {
         add(":compileDebugJavaWithJavac")
+        add(":compileDebugNavigationResources")
         add(":compressDebugAssets")
         add(":desugarDebugFileDependencies")
         add(":extractDeepLinksDebug")
-        add(":generateDebugResValues")
+        add(":generateDebugRFile")
         add(":generateDebugResources")
         // When aggregating task is enabled, the plugin adds two more tasks that should be
         // cacheable.
@@ -103,6 +104,7 @@ class BuildCacheTest(private val enableAggregatingTask: Boolean) {
         add(":parseDebugLocalResources")
         add(":processDebugMainManifest")
         add(":processDebugManifestForPackage")
+        add(":processDebugNavigationResources")
         add(":transformDebugClassesWithAsm")
       }
 

@@ -16,16 +16,16 @@
 
 package dagger.internal.codegen.binding;
 
-import static androidx.room.compiler.processing.XElementKt.isMethodParameter;
-import static androidx.room.compiler.processing.XElementKt.isTypeElement;
+import static androidx.room3.compiler.processing.XElementKt.isMethodParameter;
+import static androidx.room3.compiler.processing.XElementKt.isTypeElement;
 import static dagger.internal.codegen.base.DiagnosticFormatting.stripCommonTypePrefixes;
 import static dagger.internal.codegen.base.ElementFormatter.elementToString;
 import static dagger.internal.codegen.xprocessing.XElements.asExecutable;
 import static dagger.internal.codegen.xprocessing.XElements.asTypeElement;
 import static dagger.internal.codegen.xprocessing.XElements.isExecutable;
 
-import androidx.room.compiler.processing.XElement;
-import androidx.room.compiler.processing.XTypeElement;
+import androidx.room3.compiler.processing.XElement;
+import androidx.room3.compiler.processing.XTypeElement;
 import com.google.common.collect.ImmutableList;
 import dagger.internal.codegen.base.Formatter;
 import dagger.internal.codegen.xprocessing.XTypes;
@@ -65,6 +65,15 @@ public final class DeclarationFormatter extends Formatter<Declaration> {
   public String format(Declaration declaration) {
     if (declaration instanceof SubcomponentDeclaration) {
       return formatSubcomponentDeclaration((SubcomponentDeclaration) declaration);
+    }
+
+    if (declaration instanceof InjectionBinding) {
+      InjectionBinding injectionBinding = (InjectionBinding) declaration;
+      if (injectionBinding.declaringElement().isPresent()) {
+        return methodSignatureFormatter.format(
+            injectionBinding.declaringElement().get(),
+            injectionBinding.contributingModule().map(XTypeElement::getType));
+      }
     }
 
     if (declaration.bindingElement().isPresent()) {

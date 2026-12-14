@@ -1,8 +1,9 @@
 package test;
 
 import dagger.internal.DaggerGenerated;
-import dagger.internal.DoubleCheck;
+import dagger.internal.DoubleCheckSwitchingProvider;
 import dagger.internal.Provider;
+import dagger.internal.SwitchingProvider;
 import javax.annotation.processing.Generated;
 
 @DaggerGenerated
@@ -36,36 +37,38 @@ final class DaggerSimpleComponent {
     }
 
     public SimpleComponent build() {
-      return new SimpleComponentImpl();
+      return new ComponentImpl();
     }
   }
 
   private static final class SubImpl implements Sub {
-    private final SimpleComponentImpl simpleComponentImpl;
+    private final ComponentImpl componentImpl;
 
     private final SubImpl subImpl = this;
 
-    SubImpl(SimpleComponentImpl simpleComponentImpl) {
-      this.simpleComponentImpl = simpleComponentImpl;
+    SubImpl(ComponentImpl componentImpl) {
+      this.componentImpl = componentImpl;
 
 
     }
 
     @Override
     public DependsOnScoped dependsOnScoped() {
-      return (DependsOnScoped) ((Object) (DependsOnScoped_Factory.newInstance(simpleComponentImpl.scopedTypeProvider.get())));
+      return (DependsOnScoped) ((Object) (DependsOnScoped_Factory.newInstance(componentImpl.scopedTypeProvider.get())));
     }
   }
 
-  private static final class SimpleComponentImpl implements SimpleComponent {
-    private final SimpleComponentImpl simpleComponentImpl = this;
+  private static final class ComponentImpl implements SimpleComponent {
+    private final ComponentImpl componentImpl = this;
+
+    private SwitchingProviderImpl<Object> sharedSwitchingProvider;
 
     /**
      * {@code Provider<ScopedType>}
      */
     Provider<?> scopedTypeProvider;
 
-    SimpleComponentImpl() {
+    ComponentImpl() {
 
       initialize();
 
@@ -73,27 +76,33 @@ final class DaggerSimpleComponent {
 
     @SuppressWarnings("unchecked")
     private void initialize() {
-      this.scopedTypeProvider = DoubleCheck.provider(new SwitchingProvider<>(simpleComponentImpl, 0));
+      this.sharedSwitchingProvider = new SwitchingProviderImpl<>(componentImpl, -1);
+      this.scopedTypeProvider = DoubleCheckSwitchingProvider.provider(sharedSwitchingProvider, 0);
     }
 
     @Override
     public Sub sub() {
-      return new SubImpl(simpleComponentImpl);
+      return new SubImpl(componentImpl);
     }
 
-    private static final class SwitchingProvider<T> implements Provider<T> {
-      private final SimpleComponentImpl simpleComponentImpl;
+    private static final class SwitchingProviderImpl<T> implements SwitchingProvider<T>, Provider<T> {
+      private final ComponentImpl componentImpl;
 
       private final int id;
 
-      SwitchingProvider(SimpleComponentImpl simpleComponentImpl, int id) {
-        this.simpleComponentImpl = simpleComponentImpl;
+      SwitchingProviderImpl(ComponentImpl componentImpl, int id) {
+        this.componentImpl = componentImpl;
         this.id = id;
       }
 
       @Override
-      @SuppressWarnings("unchecked")
       public T get() {
+        return get(id);
+      }
+
+      @Override
+      @SuppressWarnings("unchecked")
+      public T get(int id) {
         switch (id) {
           case 0: // test.ScopedType
           return (T) ScopedType_Factory.newInstance();

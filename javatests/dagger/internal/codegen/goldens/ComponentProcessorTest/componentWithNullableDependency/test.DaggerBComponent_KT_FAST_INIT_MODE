@@ -3,6 +3,7 @@ package test;
 import dagger.internal.DaggerGenerated;
 import dagger.internal.Preconditions;
 import dagger.internal.Provider;
+import dagger.internal.SwitchingProvider;
 import javax.annotation.processing.Generated;
 
 @DaggerGenerated
@@ -40,21 +41,18 @@ final class DaggerBComponent {
 
     public BComponent build() {
       Preconditions.checkBuilderRequirement(nullableStringComponent, NullableStringComponent.class);
-      return new BComponentImpl(nullableStringComponent);
+      return new ComponentImpl(nullableStringComponent);
     }
   }
 
-  private static final class BComponentImpl implements BComponent {
+  private static final class ComponentImpl implements BComponent {
     private final NullableStringComponent nullableStringComponent;
 
-    private final BComponentImpl bComponentImpl = this;
+    private final ComponentImpl componentImpl = this;
 
-    /**
-     * {@code Provider<java.lang.String>}
-     */
-    Provider<?> nullableStringProvider;
+    Provider<String> nullableStringProvider;
 
-    BComponentImpl(NullableStringComponent nullableStringComponentParam) {
+    ComponentImpl(NullableStringComponent nullableStringComponentParam) {
       this.nullableStringComponent = nullableStringComponentParam;
       initialize(nullableStringComponentParam);
 
@@ -62,7 +60,7 @@ final class DaggerBComponent {
 
     @SuppressWarnings("unchecked")
     private void initialize(final NullableStringComponent nullableStringComponentParam) {
-      this.nullableStringProvider = new SwitchingProvider<>(bComponentImpl, 0);
+      this.nullableStringProvider = new SwitchingProviderImpl<>(componentImpl, 0);
     }
 
     @Override
@@ -70,22 +68,27 @@ final class DaggerBComponent {
       return (B) ((Object) (B_Factory.newInstance(nullableStringProvider)));
     }
 
-    private static final class SwitchingProvider<T> implements Provider<T> {
-      private final BComponentImpl bComponentImpl;
+    private static final class SwitchingProviderImpl<T> implements SwitchingProvider<T>, Provider<T> {
+      private final ComponentImpl componentImpl;
 
       private final int id;
 
-      SwitchingProvider(BComponentImpl bComponentImpl, int id) {
-        this.bComponentImpl = bComponentImpl;
+      SwitchingProviderImpl(ComponentImpl componentImpl, int id) {
+        this.componentImpl = componentImpl;
         this.id = id;
       }
 
       @Override
-      @SuppressWarnings("unchecked")
       public T get() {
+        return get(id);
+      }
+
+      @Override
+      @SuppressWarnings("unchecked")
+      public T get(int id) {
         switch (id) {
           case 0: // java.lang.String
-          return (T) bComponentImpl.nullableStringComponent.nullableString();
+          return (T) componentImpl.nullableStringComponent.nullableString();
 
           default: throw new AssertionError(id);
         }

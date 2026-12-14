@@ -1,0 +1,162 @@
+package test;
+
+import com.google.common.collect.ImmutableMap;
+import dagger.Lazy;
+import dagger.internal.DaggerGenerated;
+import dagger.internal.DoubleCheck;
+import dagger.internal.DoubleCheckSwitchingProvider;
+import dagger.internal.Provider;
+import dagger.internal.ProviderOfLazy;
+import dagger.internal.SwitchingProvider;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+import javax.annotation.processing.Generated;
+
+@DaggerGenerated
+@Generated(
+    value = "dagger.internal.codegen.ComponentProcessor",
+    comments = "https://dagger.dev"
+)
+@SuppressWarnings({
+    "unchecked",
+    "rawtypes",
+    "KotlinInternal",
+    "KotlinInternalInJava",
+    "cast",
+    "deprecation",
+    "nullness:initialization.field.uninitialized"
+})
+final class DaggerTestComponent {
+  private DaggerTestComponent() {
+  }
+
+  public static Builder builder() {
+    return new Builder();
+  }
+
+  public static TestComponent create() {
+    return new Builder().build();
+  }
+
+  static final class Builder {
+    private Builder() {
+    }
+
+    public TestComponent build() {
+      return new ComponentImpl();
+    }
+  }
+
+  private static final class ComponentImpl implements TestComponent {
+    private final ComponentImpl componentImpl = this;
+
+    private SwitchingProviderImpl<Object> sharedSwitchingProvider;
+
+    Provider<AtomicInteger> provideAtomicIntegerProvider;
+
+    Provider<String> string0Provider;
+
+    Provider<String> string1Provider;
+
+    Provider<String> string2Provider;
+
+    /**
+     * {@code Provider<Map<String, Lazy<String>>>}
+     */
+    Provider<?> mapOfStringAndLazyOfStringProvider;
+
+    /**
+     * {@code Provider<?>}
+     */
+    Provider<?> mapOfStringAndProviderOfLazyOfStringProvider;
+
+    ComponentImpl() {
+
+      initialize();
+
+    }
+
+    String string() {
+      return LazyMaps_TestModule_ProvideStringFactory.provideString(provideAtomicIntegerProvider.get());
+    }
+
+    @SuppressWarnings("unchecked")
+    private void initialize() {
+      this.sharedSwitchingProvider = new SwitchingProviderImpl<>(componentImpl, -1);
+      this.provideAtomicIntegerProvider = DoubleCheckSwitchingProvider.provider(sharedSwitchingProvider, 1);
+      this.string0Provider = new SwitchingProviderImpl<>(componentImpl, 0);
+      this.string1Provider = new SwitchingProviderImpl<>(componentImpl, 2);
+      this.string2Provider = new SwitchingProviderImpl<>(componentImpl, 3);
+      this.mapOfStringAndLazyOfStringProvider = new SwitchingProviderImpl<>(componentImpl, 4);
+      this.mapOfStringAndProviderOfLazyOfStringProvider = new SwitchingProviderImpl<>(componentImpl, 5);
+    }
+
+    @Override
+    public Map<String, String> mapOfString() {
+      return (Map<String, String>) ((Object) (ImmutableMap.of("key0", string0Provider.get(), "key1", string1Provider.get(), "key2", string2Provider.get())));
+    }
+
+    @Override
+    public Map<String, Lazy<String>> mapOfLazy() {
+      return (Map<String, Lazy<String>>) ((Object) (mapOfStringAndLazyOfStringProvider.get()));
+    }
+
+    @Override
+    public Map<String, javax.inject.Provider<Lazy<String>>> mapOfProviderOfLazy() {
+      return (Map<String, javax.inject.Provider<Lazy<String>>>) ((Object) ((Map<String, javax.inject.Provider<Lazy<String>>>) (mapOfStringAndProviderOfLazyOfStringProvider.get())));
+    }
+
+    @Override
+    public javax.inject.Provider<Map<String, Lazy<String>>> providerOfMapOfLazy() {
+      return (javax.inject.Provider<Map<String, Lazy<String>>>) ((Object) (mapOfStringAndLazyOfStringProvider));
+    }
+
+    @Override
+    public javax.inject.Provider<Map<String, javax.inject.Provider<Lazy<String>>>> providerOfMapOfProviderOfLazy(
+        ) {
+      return (javax.inject.Provider<Map<String, javax.inject.Provider<Lazy<String>>>>) ((Object) (mapOfStringAndProviderOfLazyOfStringProvider));
+    }
+
+    private static final class SwitchingProviderImpl<T> implements SwitchingProvider<T>, Provider<T> {
+      private final ComponentImpl componentImpl;
+
+      private final int id;
+
+      SwitchingProviderImpl(ComponentImpl componentImpl, int id) {
+        this.componentImpl = componentImpl;
+        this.id = id;
+      }
+
+      @Override
+      public T get() {
+        return get(id);
+      }
+
+      @Override
+      @SuppressWarnings("unchecked")
+      public T get(int id) {
+        switch (id) {
+          case 0: // java.util.Map<java.lang.String,java.lang.String> test.LazyMaps.TestModule#string0
+          return (T) LazyMaps_TestModule_String0Factory.string0(componentImpl.string());
+
+          case 1: // java.util.concurrent.atomic.AtomicInteger
+          return (T) LazyMaps_TestModule_ProvideAtomicIntegerFactory.provideAtomicInteger();
+
+          case 2: // java.util.Map<java.lang.String,java.lang.String> test.LazyMaps.TestModule#string1
+          return (T) LazyMaps_TestModule_String1Factory.string1(componentImpl.string());
+
+          case 3: // java.util.Map<java.lang.String,java.lang.String> test.LazyMaps.TestModule#string2
+          return (T) LazyMaps_TestModule_String2Factory.string2(componentImpl.string());
+
+          case 4: // java.util.Map<java.lang.String,dagger.Lazy<java.lang.String>>
+          return (T) ImmutableMap.of("key0", DoubleCheck.lazy(componentImpl.string0Provider), "key1", DoubleCheck.lazy(componentImpl.string1Provider), "key2", DoubleCheck.lazy(componentImpl.string2Provider));
+
+          case 5: // java.util.Map<java.lang.String,javax.inject.Provider<dagger.Lazy<java.lang.String>>>
+          return (T) ImmutableMap.of("key0", ProviderOfLazy.create(componentImpl.string0Provider), "key1", ProviderOfLazy.create(componentImpl.string1Provider), "key2", ProviderOfLazy.create(componentImpl.string2Provider));
+
+          default: throw new AssertionError(id);
+        }
+      }
+    }
+  }
+}

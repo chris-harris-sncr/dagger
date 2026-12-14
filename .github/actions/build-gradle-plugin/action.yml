@@ -9,11 +9,11 @@ inputs:
 runs:
   using: "composite"
   steps:
-    - name: 'Install Java ${{ env.USE_JAVA_VERSION }}'
+    - name: 'Install Java ${{ env.USE_JAVA_VERSION_FOR_GRADLE }}'
       uses: actions/setup-java@v4
       with:
           distribution: '${{ env.USE_JAVA_DISTRIBUTION }}'
-          java-version: '${{ env.USE_JAVA_VERSION }}'
+          java-version: '${{ env.USE_JAVA_VERSION_FOR_GRADLE }}'
     - name: 'Check out repository'
       uses: actions/checkout@v4
     - name: 'Cache local Maven repository'
@@ -41,9 +41,6 @@ runs:
         key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
         restore-keys: |
           ${{ runner.os }}-gradle-
-    - name: 'Install maven version'
-      run: ./util/install-maven.sh ${{ env.USE_MAVEN_VERSION }}
-      shell: bash
     - name: 'Build and install Hilt Gradle plugin local snapshot'
       run: ./util/deploy-hilt-gradle-plugin.sh "install:install-file" "LOCAL-SNAPSHOT"
       shell: bash

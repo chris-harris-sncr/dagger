@@ -16,41 +16,45 @@
 
 package dagger.internal.codegen.xprocessing;
 
-import static androidx.room.compiler.processing.XElementKt.isConstructor;
-import static androidx.room.compiler.processing.XElementKt.isField;
-import static androidx.room.compiler.processing.XElementKt.isMethod;
-import static androidx.room.compiler.processing.XElementKt.isMethodParameter;
-import static androidx.room.compiler.processing.XElementKt.isTypeElement;
-import static androidx.room.compiler.processing.XElementKt.isVariableElement;
-import static androidx.room.compiler.processing.compat.XConverters.getProcessingEnv;
-import static androidx.room.compiler.processing.compat.XConverters.toJavac;
-import static androidx.room.compiler.processing.compat.XConverters.toKS;
+import static androidx.room3.compiler.processing.XElementKt.isConstructor;
+import static androidx.room3.compiler.processing.XElementKt.isField;
+import static androidx.room3.compiler.processing.XElementKt.isMethod;
+import static androidx.room3.compiler.processing.XElementKt.isMethodParameter;
+import static androidx.room3.compiler.processing.XElementKt.isProperty;
+import static androidx.room3.compiler.processing.XElementKt.isTypeElement;
+import static androidx.room3.compiler.processing.XElementKt.isVariableElement;
+import static androidx.room3.compiler.processing.compat.XConverters.getProcessingEnv;
+import static androidx.room3.compiler.processing.compat.XConverters.toJavac;
+import static androidx.room3.compiler.processing.compat.XConverters.toKS;
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.base.Preconditions.checkState;
 import static dagger.internal.codegen.extension.DaggerStreams.toImmutableSet;
 import static dagger.internal.codegen.xprocessing.XElements.getSimpleName;
 import static java.util.stream.Collectors.joining;
 
-import androidx.room.compiler.codegen.XClassName;
-import androidx.room.compiler.processing.XAnnotated;
-import androidx.room.compiler.processing.XAnnotation;
-import androidx.room.compiler.processing.XConstructorElement;
-import androidx.room.compiler.processing.XElement;
-import androidx.room.compiler.processing.XEnumEntry;
-import androidx.room.compiler.processing.XEnumTypeElement;
-import androidx.room.compiler.processing.XExecutableElement;
-import androidx.room.compiler.processing.XExecutableParameterElement;
-import androidx.room.compiler.processing.XFieldElement;
-import androidx.room.compiler.processing.XHasModifiers;
-import androidx.room.compiler.processing.XMemberContainer;
-import androidx.room.compiler.processing.XMethodElement;
-import androidx.room.compiler.processing.XProcessingEnv;
-import androidx.room.compiler.processing.XTypeElement;
-import androidx.room.compiler.processing.XTypeParameterElement;
-import androidx.room.compiler.processing.XVariableElement;
+import androidx.room3.compiler.codegen.XClassName;
+import androidx.room3.compiler.processing.XAnnotated;
+import androidx.room3.compiler.processing.XAnnotation;
+import androidx.room3.compiler.processing.XConstructorElement;
+import androidx.room3.compiler.processing.XElement;
+import androidx.room3.compiler.processing.XEnumEntry;
+import androidx.room3.compiler.processing.XEnumTypeElement;
+import androidx.room3.compiler.processing.XExecutableElement;
+import androidx.room3.compiler.processing.XExecutableParameterElement;
+import androidx.room3.compiler.processing.XFieldElement;
+import androidx.room3.compiler.processing.XHasModifiers;
+import androidx.room3.compiler.processing.XMemberContainer;
+import androidx.room3.compiler.processing.XMethodElement;
+import androidx.room3.compiler.processing.XProcessingEnv;
+import androidx.room3.compiler.processing.XPropertyElement;
+import androidx.room3.compiler.processing.XTypeElement;
+import androidx.room3.compiler.processing.XTypeParameterElement;
+import androidx.room3.compiler.processing.XVariableElement;
+import androidx.room3.compiler.processing.compat.XConverters;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
 import com.google.devtools.ksp.symbol.KSAnnotated;
+import com.google.devtools.ksp.symbol.Origin;
 import java.util.Collection;
 import java.util.Optional;
 import javax.annotation.Nullable;
@@ -123,6 +127,9 @@ public final class XElements {
     if (isField(element)) {
       return toKS(asField(element));
     }
+    if (isProperty(element)) {
+      return toKS(asProperty(element));
+    }
     if (isMethodParameter(element)) {
       return toKS(asMethodParameter(element));
     }
@@ -162,6 +169,8 @@ public final class XElements {
       return optionalClosestEnclosingTypeElement(asMethod(element).getEnclosingElement());
     } else if (isField(element)) {
       return optionalClosestEnclosingTypeElement(asField(element).getEnclosingElement());
+    } else if (isProperty(element)) {
+      return optionalClosestEnclosingTypeElement(asProperty(element).getEnclosingElement());
     } else if (isMethodParameter(element)) {
       return optionalClosestEnclosingTypeElement(asMethodParameter(element).getEnclosingElement());
     }
@@ -177,11 +186,33 @@ public final class XElements {
   }
 
   public static boolean isPrivate(XElement element) {
-    return asHasModifiers(element).isPrivate();
+    XHasModifiers modifiers = asHasModifiers(element);
+    return modifiers.isPrivate() || modifiers.isKtPrivate();
   }
 
   public static boolean isInternal(XElement element) {
     return asHasModifiers(element).isInternal();
+  }
+
+  /**
+   * Returns {@code true} if {@code element} originates from a source file in the current KSP
+   * compilation unit (rather than a compiled dependency library).
+   */
+  public static boolean isFromCurrentCompilationUnit(XElement element) {
+    checkState(getProcessingEnv(element).getBackend() == XProcessingEnv.Backend.KSP);
+    // Check the closest enclosing type when present so synthetic members (e.g., default
+    // constructors) inherit the origin of their declaring class.
+    // TODO(b/556951341): KSP's public API does not expose friend (`associates`) module membership,
+    // so `Origin.KOTLIN_LIB` elements from friend targets return false here.
+    KSAnnotated ksElement =
+        optionalClosestEnclosingTypeElement(element)
+            .<KSAnnotated>map(XConverters::toKS)
+            .orElseGet(() -> toKSAnnotated(element));
+    if (ksElement == null) {
+      return false;
+    }
+    Origin origin = ksElement.getOrigin();
+    return origin == Origin.KOTLIN || origin == Origin.JAVA;
   }
 
   public static boolean isStatic(XElement element) {
@@ -252,6 +283,11 @@ public final class XElements {
   public static XFieldElement asField(XElement element) {
     checkState(isField(element));
     return (XFieldElement) element;
+  }
+
+  public static XPropertyElement asProperty(XElement element) {
+    checkState(isProperty(element));
+    return (XPropertyElement) element;
   }
 
   public static XEnumEntry asEnumEntry(XElement element) {
@@ -367,8 +403,13 @@ public final class XElements {
     }
   }
 
-  // XElement#kindName() exists, but doesn't give consistent results between JAVAC and KSP (e.g.
-  // METHOD vs FUNCTION) so this custom implementation is meant to provide that consistency.
+  /**
+   * Returns the kind name of the given {@code element} consistently across Javac and KSP.
+   *
+   * <p>{@code XElement#kindName()} exists, but doesn't give consistent results between JAVAC and
+   * KSP (e.g. METHOD vs FUNCTION) so this custom implementation is meant to provide that
+   * consistency.
+   */
   public static String getKindName(XElement element) {
     if (isTypeElement(element)) {
       XTypeElement typeElement = asTypeElement(element);

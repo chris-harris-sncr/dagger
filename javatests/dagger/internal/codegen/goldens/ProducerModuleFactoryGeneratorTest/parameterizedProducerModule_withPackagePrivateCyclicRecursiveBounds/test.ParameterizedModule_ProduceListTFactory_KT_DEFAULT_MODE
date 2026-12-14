@@ -1,0 +1,58 @@
+package test
+
+import com.google.common.util.concurrent.ListenableFuture
+import dagger.`internal`.DaggerGenerated
+import dagger.`internal`.Provider
+import dagger.producers.Producer
+import dagger.producers.`internal`.AbstractProducesMethodProducer
+import dagger.producers.`internal`.Producers
+import dagger.producers.monitoring.ProducerToken
+import dagger.producers.monitoring.ProductionComponentMonitor
+import java.util.concurrent.Executor
+import javax.`annotation`.processing.Generated
+import kotlin.Any
+import kotlin.Nothing
+import kotlin.Suppress
+import kotlin.jvm.JvmStatic
+
+@DaggerGenerated
+@Generated(
+  value = ["dagger.internal.codegen.ComponentProcessor"],
+  comments = "https://dagger.dev",
+)
+@Suppress(names = [
+    "UNCHECKED_CAST",
+    "USELESS_CAST",
+    "DEPRECATION"
+])
+public class ParameterizedModule_ProduceListTFactory : AbstractProducesMethodProducer<Any?, Any?> {
+  private val module: Any
+
+  private val tProducer: Producer<*>
+
+  private constructor(
+    module: Any,
+    executorProvider: Provider<Executor>,
+    productionComponentMonitorProvider: Provider<ProductionComponentMonitor>,
+    tProducer: Producer<*>,
+  ) : super(productionComponentMonitorProvider, ProducerToken.create(ParameterizedModule_ProduceListTFactory::class.java), executorProvider) {
+    this.module = module
+    this.tProducer = Producers.nonCancellationPropagatingViewOf(tProducer)
+  }
+
+  protected override fun collectDependencies(): ListenableFuture<Any?> = (tProducer.get()) as ListenableFuture<Any?>
+
+  public override fun callProducesMethod(t: Any?): ListenableFuture<Any?> = callProducesMethodInternal<Nothing>(t)
+
+  private fun <T : Bar<T?>?> callProducesMethodInternal(t: Any?): ListenableFuture<Any?> = (((module) as ParameterizedModule<T>).produceListT((t) as T)) as ListenableFuture<Any?>
+
+  public companion object {
+    @JvmStatic
+    public fun create(
+      module: Any?,
+      executorProvider: Provider<*>,
+      productionComponentMonitorProvider: Provider<*>,
+      tProducer: Producer<*>,
+    ): ParameterizedModule_ProduceListTFactory = ParameterizedModule_ProduceListTFactory((module) as Any, (executorProvider) as Provider<Executor>, (productionComponentMonitorProvider) as Provider<ProductionComponentMonitor>, tProducer)
+  }
+}

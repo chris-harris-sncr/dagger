@@ -19,8 +19,7 @@ package dagger.hilt.processor.internal.aggregateddeps;
 import static com.google.common.base.Preconditions.checkState;
 import static dagger.internal.codegen.extension.DaggerStreams.toImmutableSet;
 
-import androidx.room.compiler.processing.XProcessingEnv;
-import androidx.room.compiler.processing.XTypeElement;
+import androidx.room3.compiler.processing.XProcessingEnv;
 import com.google.auto.value.AutoValue;
 import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.ImmutableSetMultimap;
@@ -37,22 +36,30 @@ public abstract class ComponentDependencies {
     return new AutoValue_ComponentDependencies.Builder();
   }
 
-  /** Returns the modules for a component, without any filtering. */
-  public abstract ImmutableSetMultimap<ClassName, XTypeElement> modules();
+  /**
+   * Returns the modules (including both test and non-test modules) for a component, without any
+   * filtering.
+   */
+  public abstract ImmutableSetMultimap<ClassName, ClassName> modules();
+
+  /** Returns the test modules for a component, without any filtering. */
+  public abstract ImmutableSetMultimap<ClassName, ClassName> testModules();
 
   /** Returns the entry points associated with the given a component. */
-  public abstract ImmutableSetMultimap<ClassName, XTypeElement> entryPoints();
+  public abstract ImmutableSetMultimap<ClassName, ClassName> entryPoints();
 
   /** Returns the component entry point associated with the given a component. */
-  public abstract ImmutableSetMultimap<ClassName, XTypeElement> componentEntryPoints();
+  public abstract ImmutableSetMultimap<ClassName, ClassName> componentEntryPoints();
 
   @AutoValue.Builder
   abstract static class Builder {
-    abstract ImmutableSetMultimap.Builder<ClassName, XTypeElement> modulesBuilder();
+    abstract ImmutableSetMultimap.Builder<ClassName, ClassName> modulesBuilder();
 
-    abstract ImmutableSetMultimap.Builder<ClassName, XTypeElement> entryPointsBuilder();
+    abstract ImmutableSetMultimap.Builder<ClassName, ClassName> testModulesBuilder();
 
-    abstract ImmutableSetMultimap.Builder<ClassName, XTypeElement> componentEntryPointsBuilder();
+    abstract ImmutableSetMultimap.Builder<ClassName, ClassName> entryPointsBuilder();
+
+    abstract ImmutableSetMultimap.Builder<ClassName, ClassName> componentEntryPointsBuilder();
 
     abstract ComponentDependencies build();
   }
@@ -64,15 +71,18 @@ public abstract class ComponentDependencies {
       ImmutableSet<AggregatedUninstallModulesMetadata> aggregatedUninstallModulesMetadata,
       ImmutableSet<AggregatedEarlyEntryPointMetadata> aggregatedEarlyEntryPointMetadata,
       XProcessingEnv env) {
-    ImmutableSet<XTypeElement> uninstalledModules =
-        ImmutableSet.<XTypeElement>builder()
+    ImmutableSet<ClassName> uninstalledModules =
+        ImmutableSet.<ClassName>builder()
             .addAll(
                 aggregatedUninstallModulesMetadata.stream()
-                    .flatMap(metadata -> metadata.uninstallModuleElements().stream())
+                    .flatMap(metadata -> metadata.uninstallModuleNames().stream())
                     // @AggregatedUninstallModules always references the user module, so convert to
                     // the generated public wrapper if needed.
                     // TODO(bcorso): Consider converting this to the public module in the processor.
-                    .map(module -> PkgPrivateMetadata.publicModule(module))
+                    .map(
+                        module ->
+                            PkgPrivateMetadata.publicModule(env.requireTypeElement(module))
+                                .getClassName())
                     .collect(toImmutableSet()))
             .addAll(
                 aggregatedDepsMetadata.stream()
@@ -84,23 +94,29 @@ public abstract class ComponentDependencies {
     ImmutableSet<ClassName> componentNames =
         descriptors.stream().map(ComponentDescriptor::component).collect(toImmutableSet());
     for (AggregatedDepsMetadata metadata : aggregatedDepsMetadata) {
-      for (XTypeElement componentElement : metadata.componentElements()) {
-        ClassName componentName = componentElement.getClassName();
+      for (ClassName componentName : metadata.componentNames()) {
         checkState(
             componentNames.contains(componentName), "%s is not a valid Component.", componentName);
         switch (metadata.dependencyType()) {
           case MODULE:
-            if (!uninstalledModules.contains(metadata.dependency())) {
-              componentDependencies.modulesBuilder().put(componentName, metadata.dependency());
+            if (!uninstalledModules.contains(metadata.dependencyName())) {
+              componentDependencies.modulesBuilder().put(componentName, metadata.dependencyName());
+              if (metadata.testName().isPresent()) {
+                componentDependencies
+                    .testModulesBuilder()
+                    .put(componentName, metadata.dependencyName());
+              }
             }
             break;
           case ENTRY_POINT:
-            componentDependencies.entryPointsBuilder().put(componentName, metadata.dependency());
+            componentDependencies
+                .entryPointsBuilder()
+                .put(componentName, metadata.dependencyName());
             break;
           case COMPONENT_ENTRY_POINT:
             componentDependencies
                 .componentEntryPointsBuilder()
-                .put(componentName, metadata.dependency());
+                .put(componentName, metadata.dependencyName());
             break;
         }
       }
@@ -111,11 +127,14 @@ public abstract class ComponentDependencies {
         .putAll(
             ClassNames.SINGLETON_COMPONENT,
             aggregatedEarlyEntryPointMetadata.stream()
-                .map(AggregatedEarlyEntryPointMetadata::earlyEntryPoint)
+                .map(AggregatedEarlyEntryPointMetadata::earlyEntryPointName)
                 // @AggregatedEarlyEntryPointMetadata always references the user module, so convert
                 // to the generated public wrapper if needed.
                 // TODO(bcorso): Consider converting this to the public module in the processor.
-                .map(PkgPrivateMetadata::publicEarlyEntryPoint)
+                .map(
+                    entryPoint ->
+                        PkgPrivateMetadata.publicEarlyEntryPoint(env.requireTypeElement(entryPoint))
+                            .getClassName())
                 .collect(toImmutableSet()));
 
     return componentDependencies.build();

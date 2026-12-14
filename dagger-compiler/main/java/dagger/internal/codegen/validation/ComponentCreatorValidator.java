@@ -16,31 +16,32 @@
 
 package dagger.internal.codegen.validation;
 
-import static androidx.room.compiler.processing.XTypeKt.isVoid;
+import static androidx.room3.compiler.processing.XTypeKt.isVoid;
 import static com.google.common.collect.Iterables.getOnlyElement;
 import static dagger.internal.codegen.base.ComponentCreatorAnnotation.getCreatorAnnotations;
 import static dagger.internal.codegen.base.Util.reentrantComputeIfAbsent;
+import static dagger.internal.codegen.xprocessing.XElements.isPrivate;
 import static dagger.internal.codegen.xprocessing.XMethodElements.hasTypeParameters;
 import static dagger.internal.codegen.xprocessing.XTypeElements.getAllUnimplementedMethods;
 import static dagger.internal.codegen.xprocessing.XTypeElements.hasTypeParameters;
 import static dagger.internal.codegen.xprocessing.XTypes.isPrimitive;
 import static dagger.internal.codegen.xprocessing.XTypes.isSubtype;
-import static javax.lang.model.SourceVersion.isKeyword;
 
-import androidx.room.compiler.processing.XConstructorElement;
-import androidx.room.compiler.processing.XExecutableParameterElement;
-import androidx.room.compiler.processing.XMethodElement;
-import androidx.room.compiler.processing.XType;
-import androidx.room.compiler.processing.XTypeElement;
+import androidx.room3.compiler.processing.XConstructorElement;
+import androidx.room3.compiler.processing.XExecutableParameterElement;
+import androidx.room3.compiler.processing.XMethodElement;
+import androidx.room3.compiler.processing.XType;
+import androidx.room3.compiler.processing.XTypeElement;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.ObjectArrays;
 import dagger.internal.codegen.base.ClearableCache;
 import dagger.internal.codegen.base.ComponentCreatorAnnotation;
+import dagger.internal.codegen.base.DaggerSuperficialValidation;
+import dagger.internal.codegen.base.ValidationReport;
 import dagger.internal.codegen.binding.ErrorMessages;
 import dagger.internal.codegen.binding.ErrorMessages.ComponentCreatorMessages;
 import dagger.internal.codegen.binding.MethodSignatureFormatter;
-import dagger.internal.codegen.kotlin.KotlinMetadataUtil;
 import dagger.internal.codegen.xprocessing.XTypeNames;
 import java.util.HashMap;
 import java.util.List;
@@ -54,13 +55,14 @@ public final class ComponentCreatorValidator implements ClearableCache {
 
   private final Map<XTypeElement, ValidationReport> reports = new HashMap<>();
   private final MethodSignatureFormatter methodSignatureFormatter;
-  private final KotlinMetadataUtil metadataUtil;
+  private final DaggerSuperficialValidation superficialValidation;
 
   @Inject
   ComponentCreatorValidator(
-      MethodSignatureFormatter methodSignatureFormatter, KotlinMetadataUtil metadataUtil) {
+      MethodSignatureFormatter methodSignatureFormatter,
+      DaggerSuperficialValidation superficialValidation) {
     this.methodSignatureFormatter = methodSignatureFormatter;
-    this.metadataUtil = metadataUtil;
+    this.superficialValidation = superficialValidation;
   }
 
   @Override
@@ -196,7 +198,7 @@ public final class ComponentCreatorValidator implements ClearableCache {
         report.addError(messages.generics());
         isClean = false;
       }
-      if (creator.isPrivate()) {
+      if (isPrivate(creator)) {
         report.addError(messages.isPrivate());
         isClean = false;
       }
@@ -213,9 +215,9 @@ public final class ComponentCreatorValidator implements ClearableCache {
     }
 
     private void validateBuilder() {
-      validateClassMethodName();
       XMethodElement buildMethod = null;
       for (XMethodElement method : getAllUnimplementedMethods(creator)) {
+        superficialValidation.validateTypeOf(method);
         switch (method.getParameters().size()) {
           case 0: // If this is potentially a build() method, validate it returns the correct type.
             if (validateFactoryMethodReturnType(method)) {
@@ -249,21 +251,6 @@ public final class ComponentCreatorValidator implements ClearableCache {
         report.addError(messages.missingFactoryMethod());
       } else {
         validateNotGeneric(buildMethod);
-      }
-    }
-
-    private void validateClassMethodName() {
-      // Only Kotlin class can have method name the same as a Java reserved keyword, so only check
-      // the method name if this class is a Kotlin class.
-      if (metadataUtil.hasMetadata(creator)) {
-        metadataUtil
-            .getAllMethodNamesBySignature(creator)
-            .forEach(
-                (signature, name) -> {
-                  if (isKeyword(name)) {
-                    report.addError("Can not use a Java keyword as method name: " + signature);
-                  }
-                });
       }
     }
 

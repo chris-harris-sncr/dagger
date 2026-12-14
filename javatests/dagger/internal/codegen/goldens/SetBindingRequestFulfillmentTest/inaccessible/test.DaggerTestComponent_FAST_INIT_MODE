@@ -40,20 +40,26 @@ final class DaggerTestComponent {
     }
 
     public TestComponent build() {
-      return new TestComponentImpl();
+      return new ComponentImpl();
     }
   }
 
-  private static final class TestComponentImpl implements TestComponent {
-    private final TestComponentImpl testComponentImpl = this;
+  private static final class ComponentImpl implements TestComponent {
+    private final ComponentImpl componentImpl = this;
 
-    TestComponentImpl() {
+    ComponentImpl() {
 
 
     }
 
+    Set setOfInaccessible2Builder() {
+      SetBuilder setBuilder = SetBuilder.newSetBuilder(1);
+      setBuilder.addAll(TestModule_EmptySetFactory.emptySet());
+      return setBuilder.build();
+    }
+
     Set setOfInaccessible2() {
-      return SetBuilder.newSetBuilder(1).addAll(TestModule_EmptySetFactory.emptySet()).build();
+      return setOfInaccessible2Builder();
     }
 
     @Override

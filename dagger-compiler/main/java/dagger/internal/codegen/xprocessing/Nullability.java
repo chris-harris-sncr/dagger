@@ -16,26 +16,28 @@
 
 package dagger.internal.codegen.xprocessing;
 
-import static androidx.room.compiler.processing.XElementKt.isMethod;
-import static androidx.room.compiler.processing.XElementKt.isVariableElement;
+import static androidx.room3.compiler.processing.XElementKt.isMethod;
+import static androidx.room3.compiler.processing.XElementKt.isVariableElement;
+import static androidx.room3.compiler.processing.compat.XConverters.getProcessingEnv;
 import static dagger.internal.codegen.extension.DaggerStreams.toImmutableList;
 import static dagger.internal.codegen.extension.DaggerStreams.toImmutableSet;
 import static dagger.internal.codegen.xprocessing.XElements.asMethod;
 import static dagger.internal.codegen.xprocessing.XElements.asVariable;
 
-import androidx.room.compiler.codegen.XClassName;
-import androidx.room.compiler.codegen.XTypeName;
-import androidx.room.compiler.codegen.compat.XConverters;
-import androidx.room.compiler.processing.XAnnotated;
-import androidx.room.compiler.processing.XElement;
-import androidx.room.compiler.processing.XNullability;
-import androidx.room.compiler.processing.XType;
+import androidx.room3.compiler.codegen.XClassName;
+import androidx.room3.compiler.codegen.XTypeName;
+import androidx.room3.compiler.codegen.compat.XConverters;
+import androidx.room3.compiler.processing.XAnnotated;
+import androidx.room3.compiler.processing.XElement;
+import androidx.room3.compiler.processing.XNullability;
+import androidx.room3.compiler.processing.XType;
 import com.google.auto.value.AutoValue;
 import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Sets;
 import com.squareup.javapoet.AnnotationSpec;
 import com.squareup.javapoet.ParameterizedTypeName;
 import com.squareup.javapoet.TypeName;
+import dagger.internal.codegen.compileroption.CompilerOptions;
 import java.util.Optional;
 
 /**
@@ -57,8 +59,12 @@ public abstract class Nullability {
   public static Nullability of(XElement element) {
     ImmutableSet<XClassName> nonTypeUseNullableAnnotations = getNullableAnnotations(element);
     Optional<XType> type = getType(element);
-    ImmutableSet<XClassName> typeUseNullableAnnotations =
-    ImmutableSet.of();
+    ImmutableSet<XClassName> typeUseNullableAnnotations;
+    if (CompilerOptions.nullableTypeAnnotations(getProcessingEnv(element))) {
+      typeUseNullableAnnotations = type.map(Nullability::getNullableAnnotations).orElse(ImmutableSet.of());
+    } else {
+      typeUseNullableAnnotations = ImmutableSet.of();
+    }
     boolean isKotlinTypeNullable =
         // Note: Technically, it isn't possible for Java sources to have nullable types like in
         // Kotlin sources, but for some reason KSP treats certain types as nullable if they have a
@@ -96,7 +102,8 @@ public abstract class Nullability {
       for (int i = 0; i < parameterizedTypeName.typeArguments.size(); i++) {
         typeArguments[i] =
             getAnnotatedTypeName(
-                type.getTypeArguments().get(i), parameterizedTypeName.typeArguments.get(i));
+                type.getTypeArguments().get(i).getType(),
+                parameterizedTypeName.typeArguments.get(i));
       }
       typeName = ParameterizedTypeName.get(parameterizedTypeName.rawType, typeArguments);
     }

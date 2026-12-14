@@ -38,8 +38,8 @@ release.
 
 load("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
 
-DAGGER_TAG = "2.57.2"
-DAGGER_SHA = "6c44dba5d18ac87c9afceea1af1b29b13220a1076c443f519b8f984e667fa1a9"
+DAGGER_TAG = "2.61"
+DAGGER_SHA = "c3bfa818c8eade8f560174286149c3caccaed25b20f08ae2952ad564ec35efd2"
 http_archive(
     name = "dagger",
     strip_prefix = "dagger-dagger-%s" % DAGGER_TAG,
@@ -335,7 +335,7 @@ See [the CONTRIBUTING.md docs][Building Dagger].
 [`kapt`]: https://kotlinlang.org/docs/reference/kapt.html
 [latestapi]: https://dagger.dev/api/latest/
 [mavenbadge-svg]: https://maven-badges.herokuapp.com/maven-central/com.google.dagger/dagger/badge.svg
-[mavencentral]: https://search.maven.org/artifact/com.google.dagger/dagger
+[mavencentral]: https://central.sonatype.com/artifact/com.google.dagger/dagger
 [project]: http://github.com/google/dagger/
 [proposal]: https://github.com/square/dagger/issues/366
 [square]: http://github.com/square/dagger/

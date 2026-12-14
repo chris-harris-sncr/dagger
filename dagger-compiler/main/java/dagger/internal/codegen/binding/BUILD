@@ -27,9 +27,9 @@ java_library(
     deps = [
         "//dagger-compiler/main/java/dagger/internal/codegen/base",
         "//dagger-compiler/main/java/dagger/internal/codegen/compileroption",
-        "//dagger-compiler/main/java/dagger/internal/codegen/kotlin",
         "//dagger-compiler/main/java/dagger/internal/codegen/model",
         "//dagger-compiler/main/java/dagger/internal/codegen/xprocessing",
+        "//dagger-compiler/main/java/dagger/internal/codegen/xprocessing:nullability",
         "//dagger-compiler/main/java/dagger/internal/codegen/xprocessing:xpoet",
         "//dagger-runtime/main/java/dagger:core",
         "//dagger-spi",

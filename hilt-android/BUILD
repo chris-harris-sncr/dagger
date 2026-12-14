@@ -16,7 +16,11 @@
 #   A library based on Hilt that provides standard components and automated injection for Android.
 
 load("@rules_android//rules:rules.bzl", "android_library")
-load("//:build_defs.bzl", "POM_VERSION")
+load(
+    "//:build_defs.bzl",
+    "POM_VERSION",
+    "RUNTIME_JAVA_VERSION",
+)
 load("//tools/maven:maven.bzl", "gen_maven_artifact")
 
 package(default_visibility = ["//:src"])
@@ -106,14 +110,14 @@ gen_maven_artifact(
         "//hilt-android/main/java/dagger/hilt/internal/componenttreedeps",
     ],
     artifact_target_maven_deps = [
-        "androidx.activity:activity:aar",
+        "androidx.activity:activity",
         "androidx.annotation:annotation",
-        "androidx.annotation:annotation-experimental:aar",
-        "androidx.fragment:fragment:aar",
+        "androidx.annotation:annotation-experimental",
+        "androidx.fragment:fragment",
         "androidx.lifecycle:lifecycle-common",
-        "androidx.lifecycle:lifecycle-viewmodel:aar",
-        "androidx.lifecycle:lifecycle-viewmodel-savedstate:aar",
-        "androidx.savedstate:savedstate:aar",
+        "androidx.lifecycle:lifecycle-viewmodel",
+        "androidx.lifecycle:lifecycle-viewmodel-savedstate",
+        "androidx.savedstate:savedstate",
         "com.google.code.findbugs:jsr305",
         "com.google.dagger:dagger-lint-aar",
         "com.google.dagger:dagger",
@@ -126,7 +130,8 @@ gen_maven_artifact(
         "com.google.guava:guava",
         "javax.annotation:javax.annotation-api",
     ],
-    javadoc_android_api_level = 34,
+    java_language_version = RUNTIME_JAVA_VERSION,
+    javadoc_android_api_level = 36,
     javadoc_exclude_packages = [
         "dagger.hilt.android.internal",
     ],

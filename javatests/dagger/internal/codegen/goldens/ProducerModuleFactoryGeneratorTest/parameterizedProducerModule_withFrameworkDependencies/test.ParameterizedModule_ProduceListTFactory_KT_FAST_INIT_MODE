@@ -1,0 +1,79 @@
+package test
+
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
+import dagger.Lazy
+import dagger.`internal`.DaggerGenerated
+import dagger.`internal`.DoubleCheck
+import dagger.`internal`.ProviderOfLazy
+import dagger.producers.Producer
+import dagger.producers.`internal`.AbstractProducesMethodProducer
+import dagger.producers.`internal`.Producers
+import dagger.producers.monitoring.ProducerToken
+import dagger.producers.monitoring.ProductionComponentMonitor
+import java.util.concurrent.Executor
+import javax.`annotation`.processing.Generated
+import kotlin.Any
+import kotlin.Nothing
+import kotlin.Suppress
+import kotlin.Unit
+import kotlin.jvm.JvmStatic
+import dagger.`internal`.Provider as InternalProvider
+import javax.inject.Provider as InjectProvider
+
+@DaggerGenerated
+@Generated(
+  value = ["dagger.internal.codegen.ComponentProcessor"],
+  comments = "https://dagger.dev",
+)
+@Suppress(names = [
+    "UNCHECKED_CAST",
+    "USELESS_CAST",
+    "DEPRECATION"
+])
+public class ParameterizedModule_ProduceListTFactory : AbstractProducesMethodProducer<Unit?, Any?> {
+  private val module: Any
+
+  private val tProducer: Producer<*>
+
+  private val tProvider: InternalProvider<*>
+
+  private val tLazyProvider: InternalProvider<*>
+
+  private val tProviderOfLazyProvider: InternalProvider<*>
+
+  private constructor(
+    module: Any,
+    executorProvider: InternalProvider<Executor>,
+    productionComponentMonitorProvider: InternalProvider<ProductionComponentMonitor>,
+    tProducer: Producer<*>,
+    tProvider: InternalProvider<*>,
+    tLazyProvider: InternalProvider<*>,
+    tProviderOfLazyProvider: InternalProvider<*>,
+  ) : super(productionComponentMonitorProvider, ProducerToken.create(ParameterizedModule_ProduceListTFactory::class.java), executorProvider) {
+    this.module = module
+    this.tProducer = Producers.nonCancellationPropagatingViewOf(tProducer)
+    this.tProvider = tProvider
+    this.tLazyProvider = tLazyProvider
+    this.tProviderOfLazyProvider = tProviderOfLazyProvider
+  }
+
+  protected override fun collectDependencies(): ListenableFuture<Unit?> = Futures.immediateFuture(null)
+
+  public override fun callProducesMethod(ignoredVoidArg: Unit?): ListenableFuture<Any?> = callProducesMethodInternal<Nothing>(ignoredVoidArg)
+
+  private fun <T> callProducesMethodInternal(ignoredVoidArg: Unit?): ListenableFuture<Any?> = (((module) as ParameterizedModule<T>).produceListT((tProducer) as Producer<T?>?, (tProvider) as InjectProvider<T?>?, (DoubleCheck.lazy(tLazyProvider)) as Lazy<T?>?, (ProviderOfLazy.create(tProviderOfLazyProvider)) as InjectProvider<Lazy<T?>?>?)) as ListenableFuture<Any?>
+
+  public companion object {
+    @JvmStatic
+    public fun create(
+      module: Any?,
+      executorProvider: InternalProvider<*>,
+      productionComponentMonitorProvider: InternalProvider<*>,
+      tProducer: Producer<*>,
+      tProvider: InternalProvider<*>,
+      tLazyProvider: InternalProvider<*>,
+      tProviderOfLazyProvider: InternalProvider<*>,
+    ): ParameterizedModule_ProduceListTFactory = ParameterizedModule_ProduceListTFactory((module) as Any, (executorProvider) as InternalProvider<Executor>, (productionComponentMonitorProvider) as InternalProvider<ProductionComponentMonitor>, tProducer, tProvider, tLazyProvider, tProviderOfLazyProvider)
+  }
+}

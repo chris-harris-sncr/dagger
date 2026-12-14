@@ -32,6 +32,8 @@ import jakarta.inject.Inject;
 import jakarta.inject.Provider;
 import jakarta.inject.Qualifier;
 import jakarta.inject.Scope;
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
 import java.util.HashMap;
 import java.util.Map;
 import org.junit.Test;
@@ -41,9 +43,11 @@ import org.junit.runners.JUnit4;
 @RunWith(JUnit4.class)
 public final class JakartaProviderTest {
 
+  @Retention(RetentionPolicy.RUNTIME)
   @Scope
   public @interface TestScope {}
 
+  @Retention(RetentionPolicy.RUNTIME)
   @Qualifier
   public @interface TestQualifier {}
 
@@ -171,14 +175,6 @@ public final class JakartaProviderTest {
     @IntoMap
     @LazyClassKey(Bar.class)
     abstract Bar bindBarIntoClassMap(Bar bar);
-
-    // TODO(b/65118638): Use @Binds @IntoMap Lazy<T> once that works properly.
-    @Provides
-    @IntoMap
-    @StringKey("bar")
-    static Lazy<Bar> provideLazyIntoMap(Lazy<Bar> bar) {
-      return bar;
-    }
 
     // Manually provide two Provider maps to make sure they don't conflict.
     @Provides

@@ -22,9 +22,9 @@ import static javax.lang.model.element.Modifier.ABSTRACT;
 import static javax.lang.model.element.Modifier.PUBLIC;
 import static javax.lang.model.element.Modifier.STATIC;
 
-import androidx.room.compiler.processing.JavaPoetExtKt;
-import androidx.room.compiler.processing.XProcessingEnv;
-import androidx.room.compiler.processing.XTypeElement;
+import androidx.room3.compiler.processing.JavaPoetExtKt;
+import androidx.room3.compiler.processing.XProcessingEnv;
+import androidx.room3.compiler.processing.XTypeElement;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
@@ -98,10 +98,7 @@ final class RootGenerator {
     for (ComponentDescriptor componentDescriptor : componentTree.getComponentDescriptors()) {
       ImmutableSet<ClassName> modules =
           ImmutableSet.<ClassName>builder()
-              .addAll(
-                  metadata.modules(componentDescriptor.component()).stream()
-                      .map(XTypeElement::getClassName)
-                      .collect(toImmutableSet()))
+              .addAll(metadata.modules(componentDescriptor.component()))
               .addAll(
                   componentTree.childrenOf(componentDescriptor).stream()
                       .map(subcomponentBuilderModules::get)
@@ -118,7 +115,8 @@ final class RootGenerator {
                   metadata.scopes(componentDescriptor.component()),
                   ImmutableList.of(),
                   componentAnnotation(componentDescriptor),
-                  componentBuilder(componentDescriptor))
+                  componentBuilder(componentDescriptor),
+                  metadata.root().element())
               .typeSpecBuilder()
               .addModifiers(Modifier.STATIC)
               .build());

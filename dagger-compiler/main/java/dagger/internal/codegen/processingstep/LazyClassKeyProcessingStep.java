@@ -16,16 +16,16 @@
 
 package dagger.internal.codegen.processingstep;
 
-import static androidx.room.compiler.processing.XElementKt.isTypeElement;
+import static androidx.room3.compiler.processing.XElementKt.isTypeElement;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.util.stream.Collectors.joining;
 
-import androidx.room.compiler.codegen.XClassName;
-import androidx.room.compiler.processing.XElement;
-import androidx.room.compiler.processing.XFiler;
-import androidx.room.compiler.processing.XMethodElement;
-import androidx.room.compiler.processing.XProcessingEnv;
-import androidx.room.compiler.processing.XTypeElement;
+import androidx.room3.compiler.codegen.XClassName;
+import androidx.room3.compiler.processing.XElement;
+import androidx.room3.compiler.processing.XFiler;
+import androidx.room3.compiler.processing.XMethodElement;
+import androidx.room3.compiler.processing.XProcessingEnv;
+import androidx.room3.compiler.processing.XTypeElement;
 import com.google.common.base.Joiner;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
@@ -102,27 +102,26 @@ final class LazyClassKeyProcessingStep extends TypeCheckingProcessingStep<XEleme
     super.processOver(env, elementsByAnnotation);
     lazyMapKeysByModule
         .asMap()
-        .forEach(
-            (moduleClassName, lazyClassKeys) -> {
-              // Note: we could probably get better incremental performance by using the method
-              // element instead of the module element as the originating element. However, that
-              // would require appending the method name to each proguard file, which would probably
-              // cause issues with the filename length limit (256 characters) given it already must
-              // include the module's fully qualified name.
-              XTypeElement originatingElement = env.requireTypeElement(moduleClassName);
+        .forEach((moduleClassName, lazyClassKeys) -> {
+          // Note: we could probably get better incremental performance by using the method
+          // element instead of the module element as the originating element. However, that
+          // would require appending the method name to each proguard file, which would probably
+          // cause issues with the filename length limit (256 characters) given it already must
+          // include the module's fully qualified name.
+          XTypeElement originatingElement = env.requireTypeElement(moduleClassName);
 
-              Path proguardFile =
-                  Path.of(
-                      "META-INF/proguard",
-                      getFullyQualifiedEnclosedClassName(moduleClassName) + "_LazyClassKeys.pro");
+          Path proguardFile =
+              Path.of(
+                  "META-INF/proguard",
+                  getFullyQualifiedEnclosedClassName(moduleClassName) + "_LazyClassKeys.pro");
 
-              String proguardFileContents =
-                  lazyClassKeys.stream()
-                      .map(lazyClassKey -> PROGUARD_KEEP_RULE + lazyClassKey.getCanonicalName())
-                      .collect(joining("\n"));
+          String proguardFileContents =
+              lazyClassKeys.stream()
+                  .map(lazyClassKey -> PROGUARD_KEEP_RULE + lazyClassKey.getReflectionName())
+                  .collect(joining("\n"));
 
-              writeResource(env.getFiler(), originatingElement, proguardFile, proguardFileContents);
-            });
+          writeResource(env.getFiler(), originatingElement, proguardFile, proguardFileContents);
+        });
     // Processing is over so this shouldn't matter, but clear the map just incase.
     lazyMapKeysByModule.clear();
   }

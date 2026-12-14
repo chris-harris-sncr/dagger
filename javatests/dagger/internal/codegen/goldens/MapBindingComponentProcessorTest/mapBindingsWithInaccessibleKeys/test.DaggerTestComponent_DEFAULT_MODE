@@ -1,13 +1,11 @@
 package test;
 
-import com.google.common.collect.ImmutableMap;
 import dagger.internal.DaggerGenerated;
 import dagger.internal.MapFactory;
 import dagger.internal.Provider;
 import java.util.Map;
 import javax.annotation.processing.Generated;
 import mapkeys.MapKeys;
-import mapkeys.MapModule;
 import mapkeys.MapModule_ClassKeyFactory;
 import mapkeys.MapModule_ClassKeyMapKey;
 import mapkeys.MapModule_ComplexKeyWithInaccessibleAnnotationValueFactory;
@@ -50,38 +48,34 @@ final class DaggerTestComponent {
     }
 
     public TestComponent build() {
-      return new TestComponentImpl();
+      return new ComponentImpl();
     }
   }
 
-  private static final class TestComponentImpl implements TestComponent {
-    private final TestComponentImpl testComponentImpl = this;
+  private static final class ComponentImpl implements TestComponent {
+    private final ComponentImpl componentImpl = this;
 
-    Provider<Map<Class<?>, Integer>> mapOfClassOfAndIntegerProvider;
+    Provider<Map<Class<?>, Integer>> mapOfClassOfObjectAndIntegerProvider;
 
     @SuppressWarnings("rawtypes")
     Provider mapOfPackagePrivateEnumAndIntegerProvider;
 
     Provider<Map<MapKeys.ComplexKey, Integer>> mapOfComplexKeyAndIntegerProvider;
 
-    TestComponentImpl() {
+    ComponentImpl() {
 
       initialize();
 
     }
 
-    Map mapOfPackagePrivateEnumAndInteger() {
-      return ImmutableMap.of(MapModule_EnumKeyMapKey.create(), MapModule.enumKey());
-    }
-
     @SuppressWarnings("unchecked")
     private void initialize() {
-      this.mapOfClassOfAndIntegerProvider = mapOfClassOfAndIntegerBuilder();
+      this.mapOfClassOfObjectAndIntegerProvider = mapOfClassOfObjectAndIntegerBuilder();
       this.mapOfPackagePrivateEnumAndIntegerProvider = mapOfPackagePrivateEnumAndIntegerBuilder();
       this.mapOfComplexKeyAndIntegerProvider = mapOfComplexKeyAndIntegerBuilder();
     }
 
-    MapFactory<Class<?>, Integer> mapOfClassOfAndIntegerBuilder() {
+    MapFactory<Class<?>, Integer> mapOfClassOfObjectAndIntegerBuilder() {
       MapFactory.Builder<Class<?>, Integer> builder = MapFactory.builder(1);
       builder.put(MapModule_ClassKeyMapKey.create(), MapModule_ClassKeyFactory.create());
       return builder.build();
@@ -103,17 +97,17 @@ final class DaggerTestComponent {
 
     @Override
     public Map<Class<?>, Integer> classKey() {
-      return ImmutableMap.<Class<?>, Integer>of(MapModule_ClassKeyMapKey.create(), MapModule.classKey());
+      return mapOfClassOfObjectAndIntegerProvider.get();
     }
 
     @Override
     public javax.inject.Provider<Map<Class<?>, Integer>> classKeyProvider() {
-      return mapOfClassOfAndIntegerProvider;
+      return mapOfClassOfObjectAndIntegerProvider;
     }
 
     @Override
     public Object inaccessibleEnum() {
-      return mapOfPackagePrivateEnumAndInteger();
+      return mapOfPackagePrivateEnumAndIntegerProvider.get();
     }
 
     @Override
@@ -123,7 +117,7 @@ final class DaggerTestComponent {
 
     @Override
     public Map<MapKeys.ComplexKey, Integer> complexKey() {
-      return ImmutableMap.<MapKeys.ComplexKey, Integer>of(MapModule_ComplexKeyWithInaccessibleValueMapKey.create(), MapModule.complexKeyWithInaccessibleValue(), MapModule_ComplexKeyWithInaccessibleArrayValueMapKey.create(), MapModule.complexKeyWithInaccessibleArrayValue(), MapModule_ComplexKeyWithInaccessibleAnnotationValueMapKey.create(), MapModule.complexKeyWithInaccessibleAnnotationValue());
+      return mapOfComplexKeyAndIntegerProvider.get();
     }
 
     @Override

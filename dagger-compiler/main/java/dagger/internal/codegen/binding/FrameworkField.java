@@ -16,19 +16,20 @@
 
 package dagger.internal.codegen.binding;
 
-import static androidx.room.compiler.processing.XElementKt.isConstructor;
-import static androidx.room.compiler.processing.XElementKt.isMethod;
-import static androidx.room.compiler.processing.XElementKt.isMethodParameter;
-import static androidx.room.compiler.processing.XElementKt.isTypeElement;
+import static androidx.room3.compiler.processing.XElementKt.isConstructor;
+import static androidx.room3.compiler.processing.XElementKt.isMethod;
+import static androidx.room3.compiler.processing.XElementKt.isMethodParameter;
+import static androidx.room3.compiler.processing.XElementKt.isTypeElement;
 import static com.google.common.collect.Iterables.getLast;
 import static dagger.internal.codegen.model.BindingKind.MEMBERS_INJECTOR;
+import static dagger.internal.codegen.xprocessing.Accessibility.isTypeAccessibleFromPublicApi;
 import static dagger.internal.codegen.xprocessing.NullableTypeNames.asNullableTypeName;
 import static dagger.internal.codegen.xprocessing.XElements.getSimpleName;
 
-import androidx.room.compiler.codegen.XClassName;
-import androidx.room.compiler.codegen.XTypeName;
-import androidx.room.compiler.processing.XElement;
-import androidx.room.compiler.processing.XType;
+import androidx.room3.compiler.codegen.XClassName;
+import androidx.room3.compiler.codegen.XTypeName;
+import androidx.room3.compiler.processing.XElement;
+import androidx.room3.compiler.processing.XType;
 import com.google.common.base.CaseFormat;
 import dagger.internal.codegen.base.MapType;
 import dagger.internal.codegen.compileroption.CompilerOptions;
@@ -47,6 +48,18 @@ import java.util.Optional;
  * </ul>
  */
 public final class FrameworkField {
+
+  /**
+   * Returns {@code true} if a component framework field for {@code type} must use a wildcard type
+   * argument (e.g. {@code Provider<?>}) rather than {@code type}.
+   *
+   * <p>In Kotlin codegen, component framework fields use {@code Provider<T>}/{@code Producer<T>}
+   * only for public non-parameterized types and {@code Provider<?>}/{@code Producer<?>} otherwise.
+   * In Java codegen, this always returns {@code false}.
+   */
+  public static boolean useWildcardType(XType type) {
+    return !isTypeAccessibleFromPublicApi(type);
+  }
 
   /**
    * Creates a framework field.
@@ -87,8 +100,8 @@ public final class FrameworkField {
   /**
    * A framework field for a {@link ContributionBinding}.
    *
-   * @param frameworkClass if present, the field will use this framework class instead of the normal
-   *     one for the binding's type.
+   * @param frameworkClassName if present, the field will use this framework class instead of the
+   *     normal one for the binding's type.
    */
   public static FrameworkField forBinding(
       ContributionBinding binding,

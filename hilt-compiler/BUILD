@@ -16,7 +16,11 @@
 #   Hilt android processors.
 
 load("@rules_java//java:defs.bzl", "java_library")
-load("//:build_defs.bzl", "POM_VERSION")
+load(
+    "//:build_defs.bzl",
+    "POM_VERSION",
+    "PROCESSOR_JAVA_VERSION",
+)
 load("//tools/maven:maven.bzl", "gen_maven_artifact")
 
 package(default_visibility = ["//:src"])
@@ -33,7 +37,6 @@ _ARTIFACT_EXPORTS = [
     "//hilt-compiler/main/java/dagger/hilt/processor/internal/earlyentrypoint:processor_lib",
     "//hilt-compiler/main/java/dagger/hilt/processor/internal/generatesrootinput:processor_lib",
     "//hilt-compiler/main/java/dagger/hilt/processor/internal/originatingelement:processor_lib",
-    "//hilt-compiler/main/java/dagger/hilt/processor/internal/root:component_tree_deps_processor_lib",
     "//hilt-compiler/main/java/dagger/hilt/processor/internal/root:root_processor_lib",
     "//hilt-compiler/main/java/dagger/hilt/processor/internal/uninstallmodules:processor_lib",
 ]
@@ -56,7 +59,6 @@ _ARTIFACT_TARGET_LIBS = [
     "//hilt-compiler/main/java/dagger/hilt/processor/internal:component_names",
     "//hilt-compiler/main/java/dagger/hilt/processor/internal:components",
     "//hilt-compiler/main/java/dagger/hilt/processor/internal:hilt_processing_env_configs",
-    "//hilt-compiler/main/java/dagger/hilt/processor/internal:method_signature",
     "//hilt-compiler/main/java/dagger/hilt/processor/internal:processor_errors",
     "//hilt-compiler/main/java/dagger/hilt/processor/internal:processors",
     "//hilt-compiler/main/java/dagger/hilt/processor/internal/aggregateddeps:component_dependencies",
@@ -71,7 +73,6 @@ _ARTIFACT_TARGET_LIBS = [
     "//hilt-compiler/main/java/dagger/hilt/processor/internal/earlyentrypoint:processor_lib",
     "//hilt-compiler/main/java/dagger/hilt/processor/internal/generatesrootinput:generates_root_inputs",
     "//hilt-compiler/main/java/dagger/hilt/processor/internal/generatesrootinput:processor_lib",
-    "//hilt-compiler/main/java/dagger/hilt/processor/internal/kotlin",
     "//hilt-compiler/main/java/dagger/hilt/processor/internal/optionvalues:optionvalues",
     "//hilt-compiler/main/java/dagger/hilt/processor/internal/originatingelement:processor_lib",
     "//hilt-compiler/main/java/dagger/hilt/processor/internal/root:component_tree_deps_processor_lib",
@@ -81,6 +82,7 @@ _ARTIFACT_TARGET_LIBS = [
     "//hilt-compiler/main/java/dagger/hilt/processor/internal/root/ir:ir",
     "//hilt-compiler/main/java/dagger/hilt/processor/internal/uninstallmodules:processor_lib",
     "//hilt-compiler/main/java/dagger/hilt/processor/internal/uninstallmodules:aggregated_uninstall_modules_metadata",
+    "//hilt-compiler/main/java/dagger/hilt/processor/internal:lazy_string",
 ]
 
 _ARTIFACT_TARGET_MAVEN_DEPS = [
@@ -92,20 +94,8 @@ _ARTIFACT_TARGET_MAVEN_DEPS = [
     "com.google.guava:failureaccess",
     "com.google.guava:guava",
     "com.squareup:javapoet",
-    "javax.inject:javax.inject",
     "net.ltgt.gradle.incap:incap",
-    "org.jetbrains.kotlin:kotlin-metadata-jvm",
     "org.jetbrains.kotlin:kotlin-stdlib",
-]
-
-_JAVA_DOC_ROOT_PACKAGES = [
-    # Java 11 javadocs requires non-empty root package so use ".internal" as the root package.
-    "dagger.hilt.processor.internal",
-    "dagger.hilt.android.processor.internal",
-]
-
-_JAVA_DOC_SRCS = [
-    "//java/dagger/hilt:hilt_processing_filegroup",
 ]
 
 java_library(
@@ -121,9 +111,7 @@ gen_maven_artifact(
     artifact_target = ":artifact-lib",
     artifact_target_libs = _ARTIFACT_TARGET_LIBS,
     artifact_target_maven_deps = _ARTIFACT_TARGET_MAVEN_DEPS,
-    javadoc_android_api_level = 34,
-    javadoc_root_packages = _JAVA_DOC_ROOT_PACKAGES,
-    javadoc_srcs = _JAVA_DOC_SRCS,
+    java_language_version = PROCESSOR_JAVA_VERSION,
 )
 
 java_library(
@@ -141,8 +129,6 @@ gen_maven_artifact(
     artifact_target = ":legacy-artifact-lib",
     artifact_target_libs = _ARTIFACT_TARGET_LIBS,
     artifact_target_maven_deps = _ARTIFACT_TARGET_MAVEN_DEPS,
-    javadoc_android_api_level = 34,
-    javadoc_root_packages = _JAVA_DOC_ROOT_PACKAGES,
-    javadoc_srcs = _JAVA_DOC_SRCS,
+    java_language_version = PROCESSOR_JAVA_VERSION,
     pom_name = "legacy-pom",
 )

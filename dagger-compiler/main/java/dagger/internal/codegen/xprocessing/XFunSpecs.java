@@ -16,26 +16,26 @@
 
 package dagger.internal.codegen.xprocessing;
 
-import static androidx.room.compiler.codegen.compat.XConverters.toJavaPoet;
-import static androidx.room.compiler.codegen.compat.XConverters.toKotlinPoet;
+import static androidx.room3.compiler.codegen.compat.XConverters.toJavaPoet;
+import static androidx.room3.compiler.codegen.compat.XConverters.toKotlinPoet;
 import static com.google.common.base.Preconditions.checkState;
 import static dagger.internal.codegen.xprocessing.NullableTypeNames.asNullableTypeName;
 import static javax.lang.model.element.Modifier.PROTECTED;
 import static javax.lang.model.element.Modifier.PUBLIC;
 
-import androidx.room.compiler.codegen.VisibilityModifier;
-import androidx.room.compiler.codegen.XAnnotationSpec;
-import androidx.room.compiler.codegen.XClassName;
-import androidx.room.compiler.codegen.XCodeBlock;
-import androidx.room.compiler.codegen.XFunSpec;
-import androidx.room.compiler.codegen.XName;
-import androidx.room.compiler.codegen.XParameterSpec;
-import androidx.room.compiler.codegen.XTypeName;
-import androidx.room.compiler.processing.XAnnotation;
-import androidx.room.compiler.processing.XExecutableParameterElement;
-import androidx.room.compiler.processing.XMethodElement;
-import androidx.room.compiler.processing.XMethodType;
-import androidx.room.compiler.processing.XType;
+import androidx.room3.compiler.codegen.VisibilityModifier;
+import androidx.room3.compiler.codegen.XAnnotationSpec;
+import androidx.room3.compiler.codegen.XClassName;
+import androidx.room3.compiler.codegen.XCodeBlock;
+import androidx.room3.compiler.codegen.XFunSpec;
+import androidx.room3.compiler.codegen.XName;
+import androidx.room3.compiler.codegen.XParameterSpec;
+import androidx.room3.compiler.codegen.XTypeName;
+import androidx.room3.compiler.processing.XAnnotation;
+import androidx.room3.compiler.processing.XExecutableParameterElement;
+import androidx.room3.compiler.processing.XMethodElement;
+import androidx.room3.compiler.processing.XMethodType;
+import androidx.room3.compiler.processing.XType;
 import com.google.common.collect.ImmutableList;
 import com.google.errorprone.annotations.CanIgnoreReturnValue;
 import com.squareup.kotlinpoet.KModifier;
@@ -48,6 +48,20 @@ import javax.lang.model.element.Modifier;
 // TODO(bcorso): Consider moving these methods into XProcessing library.
 /** A utility class for {@link XFunSpec} helper methods. */
 public final class XFunSpecs {
+  /**
+   * Returns the name to use when referencing the given method based on the language of the
+   * generated code.
+   *
+   * <p>When referencing a method from a generated Java source, the method's JVM name is used. When
+   * referencing a method from a generated Kotlin source, the method's source name is used. This is
+   * particularly important for cases when a Kotlin method is annotated with {@code @JvmName} or has
+   * internal visibility since the source name won't be available to Java and the JVM name won't be
+   * available to Kotlin.
+   */
+  @SuppressWarnings("deprecation")
+  public static String getMethodReferenceName(XMethodElement method) {
+    return method.getJvmName();
+  }
 
   /** Returns a {@link Builder} that overrides the given method. */
   public static Builder overriding(
@@ -57,8 +71,7 @@ public final class XFunSpecs {
     for (int i = 0; i < methodType.getParameterTypes().size(); i++) {
       XExecutableParameterElement parameter = method.getParameters().get(i);
       XType parameterType = methodType.getParameterTypes().get(i);
-      builder.addParameter(
-          XParameterSpecs.from(parameter, parameterType, compilerOptions));
+      builder.addParameter(XParameterSpecs.from(parameter, parameterType, compilerOptions));
     }
     return builder;
   }
@@ -69,14 +82,15 @@ public final class XFunSpecs {
     XMethodType methodType = method.asMemberOf(owner);
     Nullability nullability = Nullability.of(method);
     Builder builder =
-        // We're overriding the method so we have to use the jvm name here.
-        methodBuilder(method.getJvmName())
+        methodBuilder(XName.of(method.getJvmName(), getMethodReferenceName(method)))
             .isOverride(true)
             .addAnnotationNames(nullability.nonTypeUseNullableAnnotations())
             .addTypeVariables(methodType.getTypeVariables())
             .varargs(method.isVarArgs())
             .returns(methodType.getReturnType(), compilerOptions);
-    if (method.isPublic()) {
+    if (method.isInternal()) {
+      builder.visibility(VisibilityModifier.INTERNAL);
+    } else if (method.isPublic()) {
       builder.addModifiers(PUBLIC);
     } else if (method.isProtected()) {
       builder.addModifiers(PROTECTED);
@@ -85,6 +99,10 @@ public final class XFunSpecs {
   }
 
   public static Builder methodBuilder(String name) {
+    return methodBuilder(XName.of(name));
+  }
+
+  private static Builder methodBuilder(XName name) {
     return new Builder(Builder.Kind.FUNCTION).name(name);
   }
 
@@ -100,8 +118,13 @@ public final class XFunSpecs {
     }
 
     private final Kind kind;
+    private final List<XCodeBlock> javadocs = new ArrayList<>();
+    private final List<XParameterSpec> parameters = new ArrayList<>();
+    private final List<XAnnotationSpec> annotations = new ArrayList<>();
+    private final List<XTypeName> typeVariableNames = new ArrayList<>();
+    private final List<XTypeName> exceptionNames = new ArrayList<>();
     private final XCodeBlock.Builder bodyBuilder = XCodeBlock.builder();
-    private String name;
+    private XName name;
     private VisibilityModifier visibility = null;
     private boolean isStatic = false;
     private boolean isAbstract = false;
@@ -109,11 +132,7 @@ public final class XFunSpecs {
     private boolean isOverride = false;
     private boolean isVarArgs = false;
     private XTypeName returnType = null;
-    private final List<XCodeBlock> javadocs = new ArrayList<>();
-    private final List<XParameterSpec> parameters = new ArrayList<>();
-    private final List<XAnnotationSpec> annotations = new ArrayList<>();
-    private final List<XTypeName> typeVariableNames = new ArrayList<>();
-    private final List<XTypeName> exceptionNames = new ArrayList<>();
+    private XCodeBlock superConstructorParametersCodeBlock = null;
 
     Builder(Kind kind) {
       this.kind = kind;
@@ -128,7 +147,7 @@ public final class XFunSpecs {
     }
 
     @CanIgnoreReturnValue
-    private Builder name(String name) {
+    private Builder name(XName name) {
       checkState(kind != Kind.CONSTRUCTOR);
       this.name = name;
       return this;
@@ -201,7 +220,6 @@ public final class XFunSpecs {
             visibility(VisibilityModifier.PROTECTED);
             break;
           case ABSTRACT:
-            isOpen(true);
             isAbstract(true);
             break;
           case STATIC:
@@ -358,6 +376,17 @@ public final class XFunSpecs {
       return this;
     }
 
+    @CanIgnoreReturnValue
+    public Builder callSuperConstructor(XCodeBlock superConstructorParametersCodeBlock) {
+      this.superConstructorParametersCodeBlock = superConstructorParametersCodeBlock;
+      return this;
+    }
+
+    @CanIgnoreReturnValue
+    public Builder callSuperConstructor(String format, Object... args) {
+      return callSuperConstructor(XCodeBlock.of(format, args));
+    }
+
     /** Begins a control flow block. */
     @CanIgnoreReturnValue
     public Builder beginControlFlow(String controlFlow, Object... args) {
@@ -432,7 +461,7 @@ public final class XFunSpecs {
               XFunSpec.builder(
                   name,
                   initialVisibility,
-                  isOpen,
+                  isOpen && !isAbstract,
                   isOverride,
                   /* addJavaNullabilityAnnotation= */ false);
           break;
@@ -456,6 +485,13 @@ public final class XFunSpecs {
       for (XCodeBlock javadoc : javadocs) {
         // TODO(bcorso): Handle the KotlinPoet side of this implementation.
         toJavaPoet(builder).addJavadoc(toJavaPoet(javadoc));
+      }
+
+      if (superConstructorParametersCodeBlock != null) {
+        toJavaPoet(builder)
+            .addStatement("super($L)", toJavaPoet(superConstructorParametersCodeBlock));
+        toKotlinPoet(builder)
+            .callSuperConstructor(toKotlinPoet(superConstructorParametersCodeBlock));
       }
 
       XCodeBlock body = bodyBuilder.build();

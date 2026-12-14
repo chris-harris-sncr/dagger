@@ -16,6 +16,7 @@
 
 package dagger.hilt.android.internal.managers;
 
+import dagger.hilt.android.components.ActivityComponent;
 import android.content.Context;
 import android.content.ContextWrapper;
 import androidx.fragment.app.Fragment;
@@ -27,7 +28,6 @@ import androidx.lifecycle.LifecycleOwner;
 import dagger.hilt.EntryPoint;
 import dagger.hilt.EntryPoints;
 import dagger.hilt.InstallIn;
-import dagger.hilt.android.components.ActivityComponent;
 import dagger.hilt.android.components.FragmentComponent;
 import dagger.hilt.android.internal.Contexts;
 import dagger.hilt.android.internal.builders.ViewComponentBuilder;
@@ -40,11 +40,13 @@ import dagger.hilt.internal.Preconditions;
  *
  * <p>A manager for the creation of components that live in the View.
  *
- * <p>Note: This class is not typed since its type in generated code is always <?> or <Object>. This
- * is mainly due to the fact that we don't know the components at the time of generation, and
- * because even the injector interface type is not a valid type if we have a hilt base class.
+ * <p>Note: This class is not typed since its type in generated code is always {@code <?>} or
+ * {@code <Object>}. This is mainly due to the fact that we don't know the components at the time
+ * of generation, and because even the injector interface type is not a valid type if we have a
+ * hilt base class.
  */
 public final class ViewComponentManager implements GeneratedComponentManager<Object> {
+
   /** Entrypoint for {@link ViewWithFragmentComponentBuilder}. */
   @EntryPoint
   @InstallIn(FragmentComponent.class)
@@ -60,6 +62,7 @@ public final class ViewComponentManager implements GeneratedComponentManager<Obj
   }
 
   private volatile Object component;
+
   private final Object componentLock = new Object();
   private final boolean hasFragmentBindings;
   private final View view;
@@ -82,8 +85,7 @@ public final class ViewComponentManager implements GeneratedComponentManager<Obj
   }
 
   private Object createComponent() {
-    GeneratedComponentManager<?> componentManager =
-        getParentComponentManager(/*allowMissing=*/ false);
+    Object componentManager = getParentComponentManager(/* allowMissing= */ false);
     if (hasFragmentBindings) {
       return EntryPoints.get(componentManager, ViewWithFragmentComponentBuilderEntryPoint.class)
           .viewWithFragmentComponentBuilder()
@@ -97,7 +99,7 @@ public final class ViewComponentManager implements GeneratedComponentManager<Obj
     }
   }
 
-  /* Returns the component manager of the parent or null if not found. */
+  /** Returns the component manager of the parent or null if not found. */
   public GeneratedComponentManager<?> maybeGetParentComponentManager() {
     return getParentComponentManager(/*allowMissing=*/ true);
   }

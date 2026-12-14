@@ -19,7 +19,7 @@ package dagger.internal.codegen.javac;
 import static dagger.internal.codegen.compileroption.ValidationType.NONE;
 import static javax.tools.Diagnostic.Kind.NOTE;
 
-import androidx.room.compiler.processing.XTypeElement;
+import androidx.room3.compiler.processing.XTypeElement;
 import dagger.internal.codegen.compileroption.CompilerOptions;
 import dagger.internal.codegen.compileroption.ValidationType;
 import javax.inject.Inject;
@@ -97,11 +97,6 @@ final class JavacPluginCompilerOptions extends CompilerOptions {
   }
 
   @Override
-  public Diagnostic.Kind moduleHasDifferentScopesDiagnosticKind() {
-    return NOTE;
-  }
-
-  @Override
   public ValidationType explicitBindingConflictsWithInjectValidationType() {
     return NONE;
   }
@@ -139,5 +134,20 @@ final class JavacPluginCompilerOptions extends CompilerOptions {
   @Override
   public boolean ignoreProvisionKeyWildcards() {
     return false;
+  }
+
+  @Override
+  public boolean mapMultibindingDuplicateDetectionFix() {
+    return true;
+  }
+
+  @Override
+  public boolean nullableTypeAnnotations() {
+    return false;
+  }
+
+  @Override
+  public boolean strictAssistedInjectValidation() {
+    return true;
   }
 }

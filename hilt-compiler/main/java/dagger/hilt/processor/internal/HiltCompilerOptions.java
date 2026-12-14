@@ -16,12 +16,12 @@
 
 package dagger.hilt.processor.internal;
 
-import static androidx.room.compiler.processing.compat.XConverters.getProcessingEnv;
+import static androidx.room3.compiler.processing.compat.XConverters.getProcessingEnv;
 import static com.google.common.base.Ascii.toUpperCase;
 
-import androidx.room.compiler.processing.XProcessingEnv;
-import androidx.room.compiler.processing.XTypeElement;
-import androidx.room.compiler.processing.compat.XConverters;
+import androidx.room3.compiler.processing.XProcessingEnv;
+import androidx.room3.compiler.processing.XTypeElement;
+import androidx.room3.compiler.processing.compat.XConverters;
 import com.google.common.collect.ImmutableSet;
 import dagger.hilt.processor.internal.optionvalues.BooleanValue;
 import dagger.hilt.processor.internal.optionvalues.GradleProjectType;
@@ -35,6 +35,11 @@ import javax.tools.Diagnostic.Kind;
 /** Hilt annotation processor options. */
 // TODO(danysantiago): Consider consolidating with Dagger compiler options logic.
 public final class HiltCompilerOptions {
+
+  /** Returns {@code true} if header compilation is enabled. */
+  public static boolean isHeaderCompilation(XProcessingEnv env) {
+    return env.getOptions().containsKey("experimental_turbine_hjar");
+  }
 
   /**
    * Returns {@code true} if the superclass validation is disabled for {@link

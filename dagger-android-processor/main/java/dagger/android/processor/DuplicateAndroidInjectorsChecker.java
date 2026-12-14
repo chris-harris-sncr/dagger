@@ -18,12 +18,16 @@ package dagger.android.processor;
 
 import static com.google.common.collect.Iterables.getOnlyElement;
 import static dagger.android.processor.AndroidMapKeys.injectedTypeFromMapKey;
+import static dagger.internal.codegen.xprocessing.XTypes.isEffectivelyWildcard;
+import static dagger.internal.codegen.xprocessing.XTypes.requireInvariantType;
 import static java.util.stream.Collectors.collectingAndThen;
 import static java.util.stream.Collectors.toList;
 import static javax.tools.Diagnostic.Kind.ERROR;
 
-import androidx.room.compiler.processing.XAnnotation;
-import androidx.room.compiler.processing.XType;
+import androidx.room3.compiler.processing.XAnnotation;
+import androidx.room3.compiler.processing.XProcessingEnv;
+import androidx.room3.compiler.processing.XType;
+import androidx.room3.compiler.processing.XTypeArgument;
 import com.google.auto.service.AutoService;
 import com.google.common.collect.ImmutableListMultimap;
 import com.google.common.collect.ImmutableSet;
@@ -53,11 +57,19 @@ import java.util.stream.Stream;
  */
 @AutoService(BindingGraphPlugin.class)
 public final class DuplicateAndroidInjectorsChecker implements BindingGraphPlugin {
-  private DaggerProcessingEnv processingEnv;
+  private DaggerProcessingEnv daggerProcessingEnv;
+  private XProcessingEnv processingEnv;
 
   @Override
-  public void init(DaggerProcessingEnv processingEnv, Map<String, String> options) {
-    this.processingEnv = processingEnv;
+  public void init(DaggerProcessingEnv daggerProcessingEnv, Map<String, String> options) {
+    this.daggerProcessingEnv = daggerProcessingEnv;
+  }
+
+  @Override
+  public void onProcessingRoundBegin() {
+    // The XProcessingEnv must be reconstructed each round to ensure it uses the Resolver from the
+    // current round.
+    this.processingEnv = DaggerElements.toXProcessing(daggerProcessingEnv);
   }
 
   @Override
@@ -123,15 +135,19 @@ public final class DuplicateAndroidInjectorsChecker implements BindingGraphPlugi
         .filter(requestedBinding -> requestedBinding.kind().equals(BindingKind.MULTIBOUND_MAP))
         .filter(
             requestedBinding -> {
-              XType valueType =
+              XTypeArgument valueTypeArgument =
                   DaggerElements.toXProcessing(requestedBinding.key().type(), processingEnv)
                       .getTypeArguments()
                       .get(1);
+              if (isEffectivelyWildcard(valueTypeArgument)) {
+                return false;
+              }
+              XType valueType = requireInvariantType(valueTypeArgument);
               if (!XTypes.isTypeOf(valueType, XTypeNames.PROVIDER)
                   || !XTypes.isDeclared(valueType)) {
                 return false;
               }
-              XType providedType = valueType.getTypeArguments().get(0);
+              XType providedType = requireInvariantType(valueType.getTypeArguments().get(0));
               return XTypes.isTypeOf(providedType, XTypeNames.ANDROID_INJECTOR_FACTORY);
             });
   }

@@ -16,26 +16,19 @@
 
 package dagger.internal.codegen.xprocessing
 
-import androidx.room.compiler.codegen.XClassName
-import androidx.room.compiler.codegen.XTypeName
-import androidx.room.compiler.codegen.box
-import androidx.room.compiler.codegen.compat.XConverters.toJavaPoet
-import androidx.room.compiler.codegen.compat.XConverters.toKotlinPoet
-import androidx.room.compiler.codegen.compat.XConverters.toXPoet
-import androidx.room.compiler.processing.XType
-import com.squareup.javapoet.ArrayTypeName as JArrayTypeName
+import androidx.room3.compiler.codegen.XClassName
+import androidx.room3.compiler.codegen.XTypeName
+import androidx.room3.compiler.codegen.box
+import androidx.room3.compiler.codegen.compat.XConverters.toJavaPoet
+import androidx.room3.compiler.codegen.compat.XConverters.toKotlinPoet
+import androidx.room3.compiler.codegen.compat.XConverters.toXPoet
+import androidx.room3.compiler.processing.XType
 import com.squareup.javapoet.ClassName as JClassName
 import com.squareup.javapoet.ParameterizedTypeName as JParameterizedTypeName
 import com.squareup.javapoet.TypeName as JTypeName
 import com.squareup.javapoet.WildcardTypeName as JWildcardTypeName
-import com.squareup.javapoet.TypeVariableName as JTypeVariableName
-import com.squareup.kotlinpoet.ANY
 import com.squareup.kotlinpoet.ClassName as KClassName
 import com.squareup.kotlinpoet.ParameterizedTypeName as KParameterizedTypeName
-import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
-import com.squareup.kotlinpoet.TypeName as KTypeName
-import com.squareup.kotlinpoet.WildcardTypeName as KWildcardTypeName
-import com.squareup.kotlinpoet.TypeVariableName as KTypeVariableName
 
 /** Common names and convenience methods for XPoet {@link XTypeName} usage. */
 @OptIn(com.squareup.kotlinpoet.javapoet.KotlinPoetJavaPoetPreview::class)
@@ -63,6 +56,8 @@ object XTypeNames {
   @JvmField val SUBCOMPONENT = XClassName.get("dagger", "Subcomponent")
   @JvmField val SUBCOMPONENT_BUILDER = XClassName.get("dagger", "Subcomponent", "Builder")
   @JvmField val SUBCOMPONENT_FACTORY = XClassName.get("dagger", "Subcomponent", "Factory")
+  @JvmField val ONLY_USED_BY = XClassName.get("dagger.pruning", "OnlyUsedBy")
+  @JvmField val BINDING_IDENTIFIER = XClassName.get("dagger.pruning", "BindingIdentifier")
 
   // Dagger Internal classnames
   @JvmField val DAGGER_GENERATED = XClassName.get("dagger.internal", "DaggerGenerated")
@@ -87,6 +82,13 @@ object XTypeNames {
 
   @JvmField val DELEGATE_FACTORY = XClassName.get("dagger.internal", "DelegateFactory")
   @JvmField val DOUBLE_CHECK = XClassName.get("dagger.internal", "DoubleCheck")
+  @JvmField val SWITCHING_PROVIDER = XClassName.get("dagger.internal", "SwitchingProvider")
+  @JvmField
+  val DOUBLE_CHECK_SWITCHING_PROVIDER =
+    XClassName.get("dagger.internal", "DoubleCheckSwitchingProvider")
+  @JvmField
+  val SINGLE_CHECK_SWITCHING_PROVIDER =
+    XClassName.get("dagger.internal", "SingleCheckSwitchingProvider")
   @JvmField val DAGGER_PRECONDITIONS = XClassName.get("dagger.internal", "Preconditions")
 
   // TODO(b/404613325): Figure out what to do for calls like java.util.Collections.<T>emptyList()
@@ -101,6 +103,9 @@ object XTypeNames {
   @JvmField val MAP_BUILDER = XClassName.get("dagger.internal", "MapBuilder")
   @JvmField val MAP_FACTORY = XClassName.get("dagger.internal", "MapFactory")
   @JvmField val MAP_PROVIDER_FACTORY = XClassName.get("dagger.internal", "MapProviderFactory")
+  @JvmField val MAP_LAZY_FACTORY = XClassName.get("dagger.internal", "MapLazyFactory")
+  @JvmField
+  val MAP_PROVIDER_LAZY_FACTORY = XClassName.get("dagger.internal", "MapProviderLazyFactory")
   @JvmField val MEMBERS_INJECTOR = XClassName.get("dagger", "MembersInjector")
   @JvmField val MEMBERS_INJECTORS = XClassName.get("dagger.internal", "MembersInjectors")
   @JvmField val DAGGER_PROVIDER = XClassName.get("dagger.internal", "Provider")
@@ -175,6 +180,7 @@ object XTypeNames {
   @JvmField val PRODUCTION_SCOPE = XClassName.get("dagger.producers", "ProductionScope")
 
   // Other classnames
+  @JvmField val JSPECIFY_NULLABLE = XClassName.get("org.jspecify.annotations", "Nullable")
   @JvmField val EXECUTOR = XClassName.get("java.util.concurrent", "Executor")
   @JvmField val ASSERTION_ERROR = XClassName.get("java.lang", "AssertionError")
   @JvmField val ERROR = XClassName.get("java.lang", "Error")
@@ -183,16 +189,17 @@ object XTypeNames {
   @JvmField
   val UNSUPPORTED_OPERATION_EXCEPTION = XClassName.get("java.lang", "UnsupportedOperationException")
   @JvmField
-  val DEPRECATED = toXPoet(
-    JClassName.get("java.lang", "Deprecated"),
-    KClassName("kotlin", "Deprecated")
-  )
-  @JvmField val CAN_IGNORE_RETURN_VALUE =
-   XClassName.get("com.google.errorprone.annotations", "CanIgnoreReturnValue")
-
-  @JvmField val KOTLIN_METADATA = XClassName.get("kotlin", "Metadata")
+  val DEPRECATED =
+    toXPoet(JClassName.get("java.lang", "Deprecated"), KClassName("kotlin", "Deprecated"))
+  @JvmField
+  val CAN_IGNORE_RETURN_VALUE =
+    XClassName.get("com.google.errorprone.annotations", "CanIgnoreReturnValue")
   @JvmField val IMMUTABLE_MAP = XClassName.get("com.google.common.collect", "ImmutableMap")
+  @JvmField
+  val IMMUTABLE_MAP_BUILDER = XClassName.get("com.google.common.collect", "ImmutableMap", "Builder")
   @JvmField val IMMUTABLE_SET = XClassName.get("com.google.common.collect", "ImmutableSet")
+  @JvmField
+  val IMMUTABLE_SET_BUILDER = XClassName.get("com.google.common.collect", "ImmutableSet", "Builder")
   @JvmField
   val MORE_EXECUTORS = XClassName.get("com.google.common.util.concurrent", "MoreExecutors")
   @JvmField val FUTURES = XClassName.get("com.google.common.util.concurrent", "Futures")
@@ -203,9 +210,11 @@ object XTypeNames {
   @JvmField val GUAVA_FUNCTION = XClassName.get("com.google.common.base", "Function")
   @JvmField val JDK_OPTIONAL = XClassName.get("java.util", "Optional")
   @JvmField val OVERRIDE = XClassName.get("java.lang", "Override")
+  @JvmField val JVM_FIELD = XClassName.get("kotlin.jvm", "JvmField")
   @JvmField val JVM_STATIC = XClassName.get("kotlin.jvm", "JvmStatic")
   @JvmField val CLASS = XClassName.get("java.lang", "Class")
   @JvmField val KCLASS = XClassName.get("kotlin.reflect", "KClass")
+  @JvmField val NOTHING: XClassName = XClassName.get("kotlin", "Nothing")
   @JvmField val UNIT_VOID_CLASS = XTypeName.UNIT_VOID.box()
 
   private val JAKARTA_SINGLETON = XClassName.get("jakarta.inject", "Singleton")
@@ -222,9 +231,13 @@ object XTypeNames {
   @JvmField val JAVAX_PROVIDER = XClassName.get("javax.inject", "Provider")
 
   @JvmStatic fun singletonTypeNames() = setOf(JAVAX_SINGLETON, JAKARTA_SINGLETON)
+
   @JvmStatic fun scopeTypeNames() = setOf(JAVAX_SCOPE, JAKARTA_SCOPE)
+
   @JvmStatic fun injectTypeNames() = setOf(JAVAX_INJECT, JAKARTA_INJECT)
+
   @JvmStatic fun qualifierTypeNames() = setOf(JAVAX_QUALIFIER, JAKARTA_QUALIFIER)
+
   @JvmStatic fun providerTypeNames() = setOf(JAVAX_PROVIDER, JAKARTA_PROVIDER)
 
   @JvmStatic
@@ -300,8 +313,7 @@ object XTypeNames {
   }
 
   /** Returns `true` if the raw type is equal to the given `className`. */
-  @JvmStatic
-  fun XTypeName.isTypeOf(className: XClassName) = this.rawTypeName == className
+  @JvmStatic fun XTypeName.isTypeOf(className: XClassName) = this.rawTypeName == className
 
   /** Returns `true` if the raw type is equal to any of the given `classNames`. */
   @JvmStatic
@@ -318,10 +330,7 @@ object XTypeNames {
     // TODO(b/427261839): Normally, we would just cast to XClassName, but that currently doesn't
     // work in XProcessing due to b/427261839. Instead, we cast the JavaPoet and KotlinPoet
     // representations separately and create a new XClassName from the result.
-    return toXPoet(
-      toJavaPoet() as JClassName,
-      toKotlinPoet() as KClassName,
-    )
+    return toXPoet(toJavaPoet() as JClassName, toKotlinPoet() as KClassName)
   }
 
   /**
@@ -347,144 +356,31 @@ object XTypeNames {
     }
   }
 
-  @JvmStatic
-  fun XTypeName.boundsHasSelfReference(): Boolean =
-    // The result should be the same for both JavaPoet and KotlinPoet, so we only need to check one.
-    toJavaPoet().boundsHasSelfReference(mutableMapOf())
+  /** The default [KTypeName] returned by xprocessing APIs when the backend is not KSP. */
+  internal val UNAVAILABLE_KTYPE_NAME = KClassName("androidx.room3.compiler.codegen", "Unavailable")
 
-  private fun JTypeName.boundsHasSelfReference(
-    typeParametersMap: MutableMap<JTypeName, Boolean>
-  ): Boolean {
-    if (isPrimitive) {
-      return false
-    }
-    return when (this) {
-      is JClassName -> false
-      is JParameterizedTypeName -> typeArguments.any {
-        it.boundsHasSelfReference(typeParametersMap)
-      }
-      is JWildcardTypeName -> if (!lowerBounds.isEmpty()) {
-        lowerBounds.first().boundsHasSelfReference(typeParametersMap)
-      } else {
-        upperBounds.first().boundsHasSelfReference(typeParametersMap)
-      }
-      is JArrayTypeName -> componentType.boundsHasSelfReference(typeParametersMap)
-      is JTypeVariableName -> {
-        if (bounds.isEmpty()) {
-          return false
-        }
-        if (!typeParametersMap.contains(this)) {
-          // Initialize the map to true so that we can catch cycles before a real value is assigned.
-          typeParametersMap.put(this, true)
-          typeParametersMap.put(
-            this,
-            bounds.any { it.boundsHasSelfReference(typeParametersMap) }
-          )
-        }
-        typeParametersMap.get(this)!!
-      }
-      else -> error("Unexpected type name: $this")
-    }
-  }
+  @JvmStatic fun XTypeName.unwrap(): XTypeName = unwrapAtPosition(0)
 
+  // TODO(b/448510944): We shouldn't need to reach into the JavaPoet/KotlinPoet internals once this
+  // bug is fixed.
   @JvmStatic
-  fun XTypeName.replaceTypeVariablesWithBounds() =
-    toXPoet(
-      toJavaPoet().replaceTypeVariablesWithBounds(mutableMapOf()),
-      toKotlinPoet().replaceTypeVariablesWithBounds(mutableMapOf())
+  fun XTypeName.unwrapAtPosition(index: Int): XTypeName {
+    return toXPoet(
+      jTypeName =
+        when (val jTypeName = toJavaPoet()) {
+          is JParameterizedTypeName -> jTypeName.typeArguments[index]
+          else -> error("Expected a parameterized type name but got $jTypeName")
+        },
+      kTypeName =
+        when (val kTypeName = toKotlinPoet()) {
+          UNAVAILABLE_KTYPE_NAME -> kTypeName
+          is KParameterizedTypeName -> kTypeName.typeArguments[index]
+          else -> error("Expected a parameterized type name but got $kTypeName")
+        },
     )
-
-  private val JCYCLIC_BOUNDS_SENTINEL = JClassName.get("", "JCYCLIC_BOUNDS_SENTINEL")
-
-  private fun JTypeName.replaceTypeVariablesWithBounds(
-    typeParametersMap: MutableMap<JTypeName, JTypeName?>
-  ): JTypeName {
-    if (isPrimitive) {
-      return this
-    }
-    return when (this) {
-      is JClassName -> this
-      is JParameterizedTypeName -> JParameterizedTypeName.get(
-        rawType,
-        *typeArguments.map {
-          it.replaceTypeVariablesWithBounds(typeParametersMap)
-        }.toTypedArray()
-      )
-      is JWildcardTypeName -> if (!lowerBounds.isEmpty()) {
-        JWildcardTypeName.supertypeOf(
-          lowerBounds.first().replaceTypeVariablesWithBounds(typeParametersMap)
-        )
-      } else {
-        JWildcardTypeName.subtypeOf(
-          upperBounds.first().replaceTypeVariablesWithBounds(typeParametersMap)
-        )
-      }
-      is JArrayTypeName ->
-        JArrayTypeName.of(componentType.replaceTypeVariablesWithBounds(typeParametersMap))
-      is JTypeVariableName -> {
-        if (bounds.isEmpty()) {
-          return JTypeName.OBJECT
-        }
-        if (!typeParametersMap.contains(this)) {
-          // Initialize the map to a sentinel to catch cycles before a real value is assigned.
-          typeParametersMap.put(this, JCYCLIC_BOUNDS_SENTINEL)
-          check(bounds.size == 1) {
-            "Cannot replace type variables with intersection bounds: $this"
-          }
-          val bound = bounds.first().replaceTypeVariablesWithBounds(typeParametersMap)
-          typeParametersMap.put(this, bound)
-        }
-        check(typeParametersMap.get(this) != JCYCLIC_BOUNDS_SENTINEL) {
-          "Cannot replace type variables with cyclic bounds: $this"
-        }
-        return typeParametersMap.get(this)!!
-      }
-      else -> error("Unexpected type name: $this")
-    }
   }
 
-  private val KCYCLIC_BOUNDS_SENTINEL = KClassName("", "KCYCLIC_BOUNDS_SENTINEL")
-
-  private fun KTypeName.replaceTypeVariablesWithBounds(
-    typeParametersMap: MutableMap<KTypeName, KTypeName>
-  ): KTypeName {
-    return when (this) {
-      is KClassName -> this
-      is KParameterizedTypeName -> rawType.parameterizedBy(
-        *typeArguments.map {
-          it.replaceTypeVariablesWithBounds(typeParametersMap)
-        }.toTypedArray()
-      )
-      is KWildcardTypeName -> if (!inTypes.isEmpty()) {
-        KWildcardTypeName.consumerOf(
-          inTypes.first().replaceTypeVariablesWithBounds(typeParametersMap)
-        )
-      } else {
-        KWildcardTypeName.producerOf(
-          outTypes.first().replaceTypeVariablesWithBounds(typeParametersMap)
-        )
-      }
-      is KTypeVariableName -> {
-        if (bounds.isEmpty()) {
-          return ANY.copy(nullable = true)
-        }
-        if (!typeParametersMap.contains(this)) {
-          // Initialize the map to a sentinel to catch cycles before a real value is assigned.
-          typeParametersMap.put(this, KCYCLIC_BOUNDS_SENTINEL)
-          check(bounds.size == 1) {
-            "Cannot replace type variables with intersection bounds: $this"
-          }
-          val bound = bounds.first().replaceTypeVariablesWithBounds(typeParametersMap)
-          typeParametersMap.put(this, bound)
-        }
-        check(typeParametersMap.get(this) != KCYCLIC_BOUNDS_SENTINEL) {
-          "Cannot replace type variables with cyclic bounds: $this"
-        }
-        return typeParametersMap.get(this)!!
-      }
-      else -> error("Unexpected type name: $this")
-    }
-  }
+  @JvmStatic fun XTypeName.isJavaWildcard(): Boolean = toJavaPoet() is JWildcardTypeName
 
   // TODO(bcorso): Remove this workaround once @JvmStatic is added to XTypeName#getTypeVariableName
   @JvmStatic fun getTypeVariableName(name: String) = XTypeName.getTypeVariableName(name)

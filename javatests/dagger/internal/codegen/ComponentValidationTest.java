@@ -20,7 +20,7 @@ import static com.google.testing.compile.CompilationSubject.assertThat;
 import static dagger.internal.codegen.Compilers.daggerCompiler;
 import static dagger.internal.codegen.TestUtils.message;
 
-import androidx.room.compiler.processing.util.Source;
+import androidx.room3.compiler.processing.util.Source;
 import com.google.common.collect.ImmutableMap;
 import com.google.testing.compile.Compilation;
 import com.google.testing.compile.JavaFileObjects;
@@ -254,12 +254,11 @@ public final class ComponentValidationTest {
         .compile(
             subject -> {
               subject.hasErrorCount(2);
-              subject.hasErrorContaining("test.BadModule has errors")
-                  .onSource(component)
-                  .onLine(5);
-              subject.hasErrorContaining(
-                      "@Binds methods must have exactly one parameter, whose type is assignable to "
-                          + "the return type")
+              subject.hasErrorContaining("test.BadModule has errors").onSource(component).onLine(5);
+              subject
+                  .hasErrorContaining(
+                      "Parameterless @Binds methods must return a type with exactly one @Inject"
+                          + " constructor")
                   .onSource(module)
                   .onLine(8);
             });
@@ -532,5 +531,123 @@ public final class ComponentValidationTest {
             "}");
     CompilerTests.daggerCompiler(abstractModule, subclassedModule, component)
         .compile(subject -> subject.hasErrorCount(0));
+  }
+
+  @Test
+  public void privateComponent() {
+    Source enclosing =
+        CompilerTests.javaSource(
+            "test.Enclosing",
+            "package test;",
+            "",
+            "import dagger.Component;",
+            "",
+            "final class Enclosing {",
+            "  @Component",
+            "  private interface PrivateComponent {}",
+            "}");
+    CompilerTests.daggerCompiler(enclosing)
+        .compile(
+            subject -> {
+              subject.hasErrorCount(1);
+              subject
+                  .hasErrorContaining("@Component cannot be private.")
+                  .onSource(enclosing)
+                  .onLineContaining("private interface PrivateComponent");
+            });
+  }
+
+  @Test
+  public void componentEnclosedInPrivateType() {
+    Source enclosing =
+        CompilerTests.javaSource(
+            "test.Enclosing",
+            "package test;",
+            "",
+            "import dagger.Component;",
+            "",
+            "final class Enclosing {",
+            "  private static final class PrivateEnclosing {",
+            "    @Component",
+            "    interface EnclosedComponent {}",
+            "  }",
+            "}");
+    CompilerTests.daggerCompiler(enclosing)
+        .compile(
+            subject -> {
+              subject.hasErrorCount(1);
+              subject
+                  .hasErrorContaining("@Component cannot be enclosed in private types.")
+                  .onSource(enclosing)
+                  .onLineContaining("interface EnclosedComponent");
+            });
+  }
+
+  @Test
+  public void privateComponent_kotlin() {
+    Source component =
+        CompilerTests.kotlinSource(
+            "test/PrivateComponent.kt",
+            "package test",
+            "",
+            "import dagger.Component",
+            "",
+            "@Component private interface PrivateComponent");
+    CompilerTests.daggerCompiler(component)
+        .compile(
+            subject -> {
+              subject.hasErrorCount(1);
+              subject
+                  .hasErrorContaining("@Component cannot be private.")
+                  .onSource(component)
+                  .onLineContaining("private interface PrivateComponent");
+            });
+  }
+
+  @Test
+  public void componentEnclosedInPrivateType_kotlin() {
+    Source component =
+        CompilerTests.kotlinSource(
+            "test/Enclosing.kt",
+            "package test",
+            "",
+            "import dagger.Component",
+            "",
+            "private class PrivateEnclosing {",
+            "  @Component interface EnclosedComponent",
+            "}");
+    CompilerTests.daggerCompiler(component)
+        .compile(
+            subject -> {
+              subject.hasErrorCount(1);
+              subject
+                  .hasErrorContaining("@Component cannot be enclosed in private types.")
+                  .onSource(component)
+                  .onLineContaining("interface EnclosedComponent");
+            });
+  }
+
+  @Test
+  public void privateSubcomponent() {
+    Source enclosing =
+        CompilerTests.javaSource(
+            "test.Enclosing",
+            "package test;",
+            "",
+            "import dagger.Subcomponent;",
+            "",
+            "final class Enclosing {",
+            "  @Subcomponent",
+            "  private interface PrivateSubcomponent {}",
+            "}");
+    CompilerTests.daggerCompiler(enclosing)
+        .compile(
+            subject -> {
+              subject.hasErrorCount(1);
+              subject
+                  .hasErrorContaining("@Subcomponent cannot be private.")
+                  .onSource(enclosing)
+                  .onLineContaining("private interface PrivateSubcomponent");
+            });
   }
 }

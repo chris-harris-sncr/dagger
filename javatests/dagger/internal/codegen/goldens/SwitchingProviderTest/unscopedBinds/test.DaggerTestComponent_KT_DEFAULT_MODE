@@ -35,26 +35,26 @@ final class DaggerTestComponent {
     }
 
     public TestComponent build() {
-      return new TestComponentImpl();
+      return new ComponentImpl();
     }
   }
 
-  private static final class TestComponentImpl implements TestComponent {
-    private final TestComponentImpl testComponentImpl = this;
+  private static final class ComponentImpl implements TestComponent {
+    private final ComponentImpl componentImpl = this;
 
-    TestComponentImpl() {
+    ComponentImpl() {
 
 
     }
 
     @Override
     public Provider<Object> objectProvider() {
-      return (Provider<Object>) ((Object) (TestModule_SFactory.create()));
+      return (Provider<Object>) ((Object) (((dagger.internal.Provider) (TestModule_SFactory.create()))));
     }
 
     @Override
     public Provider<CharSequence> charSequenceProvider() {
-      return (Provider<CharSequence>) ((Object) (TestModule_SFactory.create()));
+      return (Provider<CharSequence>) ((Object) (((dagger.internal.Provider) (TestModule_SFactory.create()))));
     }
   }
 }

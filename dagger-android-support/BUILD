@@ -16,7 +16,11 @@
 #   Public Dagger API for Android that interacts with the Android support libraries
 
 load("@rules_android//rules:rules.bzl", "android_library")
-load("//:build_defs.bzl", "POM_VERSION")
+load(
+    "//:build_defs.bzl",
+    "POM_VERSION",
+    "RUNTIME_JAVA_VERSION",
+)
 load("//tools:dejetify.bzl", "dejetified_library")
 load(
     "//tools/maven:maven.bzl",
@@ -32,17 +36,18 @@ gen_maven_artifact(
     artifact_name = "Dagger Android Support",
     artifact_target = "//dagger-android-support/main/java/dagger/android/support:support",
     artifact_target_maven_deps = [
-        "androidx.activity:activity:aar",
+        "androidx.activity:activity",
         "androidx.annotation:annotation",
-        "androidx.appcompat:appcompat:aar",
-        "androidx.fragment:fragment:aar",
+        "androidx.appcompat:appcompat",
+        "androidx.fragment:fragment",
         "androidx.lifecycle:lifecycle-common",
-        "androidx.lifecycle:lifecycle-viewmodel:aar",
-        "androidx.lifecycle:lifecycle-viewmodel-savedstate:aar",
+        "androidx.lifecycle:lifecycle-viewmodel",
+        "androidx.lifecycle:lifecycle-viewmodel-savedstate",
         "com.google.dagger:dagger",
         "com.google.dagger:dagger-android",
     ],
-    javadoc_android_api_level = 34,
+    java_language_version = RUNTIME_JAVA_VERSION,
+    javadoc_android_api_level = 36,
     javadoc_root_packages = [
         "dagger.android.support",
     ],

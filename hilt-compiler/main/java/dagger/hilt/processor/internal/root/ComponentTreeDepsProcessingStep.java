@@ -22,10 +22,10 @@ import static dagger.internal.codegen.extension.DaggerCollectors.toOptional;
 import static dagger.internal.codegen.extension.DaggerStreams.toImmutableList;
 import static dagger.internal.codegen.extension.DaggerStreams.toImmutableSet;
 
-import androidx.room.compiler.processing.XElement;
-import androidx.room.compiler.processing.XProcessingEnv;
-import androidx.room.compiler.processing.XRoundEnv;
-import androidx.room.compiler.processing.XTypeElement;
+import androidx.room3.compiler.processing.XElement;
+import androidx.room3.compiler.processing.XProcessingEnv;
+import androidx.room3.compiler.processing.XRoundEnv;
+import androidx.room3.compiler.processing.XTypeElement;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
 import com.squareup.javapoet.ClassName;
@@ -35,16 +35,13 @@ import dagger.hilt.processor.internal.BaseProcessingStep;
 import dagger.hilt.processor.internal.ClassNames;
 import dagger.hilt.processor.internal.ComponentDescriptor;
 import dagger.hilt.processor.internal.ComponentNames;
+import dagger.hilt.processor.internal.LazyString;
 import dagger.hilt.processor.internal.ProcessorErrors;
 import dagger.hilt.processor.internal.Processors;
-import dagger.hilt.processor.internal.aggregateddeps.AggregatedDepsMetadata;
 import dagger.hilt.processor.internal.aggregateddeps.ComponentDependencies;
-import dagger.hilt.processor.internal.aliasof.AliasOfPropagatedDataMetadata;
 import dagger.hilt.processor.internal.aliasof.AliasOfs;
 import dagger.hilt.processor.internal.definecomponent.DefineComponentClassesMetadata;
 import dagger.hilt.processor.internal.definecomponent.DefineComponents;
-import dagger.hilt.processor.internal.earlyentrypoint.AggregatedEarlyEntryPointMetadata;
-import dagger.hilt.processor.internal.uninstallmodules.AggregatedUninstallModulesMetadata;
 import dagger.internal.codegen.xprocessing.XElements;
 import java.io.IOException;
 import java.util.HashSet;
@@ -54,9 +51,11 @@ import java.util.Set;
 public final class ComponentTreeDepsProcessingStep extends BaseProcessingStep {
   private final Set<ClassName> componentTreeDepNames = new HashSet<>();
   private final Set<ClassName> processed = new HashSet<>();
+  private final RootMetadataCache cache;
 
-  public ComponentTreeDepsProcessingStep(XProcessingEnv env) {
+  ComponentTreeDepsProcessingStep(XProcessingEnv env, RootMetadataCache cache) {
     super(env);
+    this.cache = cache;
   }
 
   @Override
@@ -74,8 +73,7 @@ public final class ComponentTreeDepsProcessingStep extends BaseProcessingStep {
     ImmutableSet<ComponentTreeDepsMetadata> componentTreeDepsToProcess =
         componentTreeDepNames.stream()
             .filter(className -> !processed.contains(className))
-            .map(className -> processingEnv().requireTypeElement(className))
-            .map(element -> ComponentTreeDepsMetadata.from(element, processingEnv()))
+            .map(cache::getComponentTreeDeps)
             .collect(toImmutableSet());
 
     DefineComponents defineComponents = DefineComponents.create();
@@ -97,7 +95,9 @@ public final class ComponentTreeDepsProcessingStep extends BaseProcessingStep {
 
       boolean isDefaultRoot = ClassNames.DEFAULT_ROOT.equals(renamedRoot);
       ImmutableSet<Root> roots =
-          AggregatedRootMetadata.from(metadata.aggregatedRootDeps(), processingEnv()).stream()
+          metadata.aggregatedRootDeps().stream()
+              .map(processingEnv()::requireTypeElement)
+              .map(AggregatedRootMetadata::from)
               .map(AggregatedRootMetadata::rootElement)
               .map(rootElement -> Root.create(rootElement, processingEnv()))
               .collect(toImmutableSet());
@@ -113,7 +113,10 @@ public final class ComponentTreeDepsProcessingStep extends BaseProcessingStep {
 
       ImmutableSet<ComponentDescriptor> componentDescriptors =
           defineComponents.getComponentDescriptors(
-              DefineComponentClassesMetadata.from(metadata.defineComponentDeps()));
+              metadata.defineComponentDeps().stream()
+                  .map(processingEnv()::requireTypeElement)
+                  .map(DefineComponentClassesMetadata::from)
+                  .collect(toImmutableSet()));
 
       ComponentDescriptor rootComponentDescriptor =
           componentDescriptors.stream()
@@ -125,13 +128,13 @@ public final class ComponentTreeDepsProcessingStep extends BaseProcessingStep {
       ComponentDependencies deps =
           ComponentDependencies.from(
               componentDescriptors,
-              AggregatedDepsMetadata.from(metadata.aggregatedDeps()),
-              AggregatedUninstallModulesMetadata.from(metadata.aggregatedUninstallModulesDeps()),
-              AggregatedEarlyEntryPointMetadata.from(metadata.aggregatedEarlyEntryPointDeps()),
+              cache.getAggregatedDeps(metadata.aggregatedDeps()),
+              cache.getAggregatedUninstallModulesDeps(metadata.aggregatedUninstallModulesDeps()),
+              cache.getAggregatedEarlyEntryPointDeps(metadata.aggregatedEarlyEntryPointDeps()),
               processingEnv());
       AliasOfs aliasOfs =
           AliasOfs.create(
-              AliasOfPropagatedDataMetadata.from(metadata.aliasOfDeps()), componentDescriptors);
+              processingEnv(), cache.getAliasOfDeps(metadata.aliasOfDeps()), componentDescriptors);
       RootMetadata rootMetadata = RootMetadata.create(root, tree, deps, aliasOfs, processingEnv());
 
       generateComponents(metadata, rootMetadata, componentNames);
@@ -139,7 +142,7 @@ public final class ComponentTreeDepsProcessingStep extends BaseProcessingStep {
         // Generate a creator for the early entry point if there is a default component available
         // and there are early entry points.
         if (isDefaultRoot && !metadata.aggregatedEarlyEntryPointDeps().isEmpty()) {
-          EarlySingletonComponentCreatorGenerator.generate(processingEnv());
+          EarlySingletonComponentCreatorGenerator.generate(processingEnv(), root.element());
         }
 
         if (root.isTestRoot()) {
@@ -182,7 +185,7 @@ public final class ComponentTreeDepsProcessingStep extends BaseProcessingStep {
           testElement.isPublic(),
           testElement,
           "Hilt tests must be public, but found: %s",
-          XElements.toStableString(testElement));
+          LazyString.of(() -> XElements.toStableString(testElement)));
       new TestComponentDataGenerator(processingEnv(), metadataElement, rootMetadata, componentNames)
           .generate();
     }

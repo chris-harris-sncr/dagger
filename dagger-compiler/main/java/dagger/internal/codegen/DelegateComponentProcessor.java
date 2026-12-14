@@ -16,11 +16,11 @@
 
 package dagger.internal.codegen;
 
-import androidx.room.compiler.processing.XProcessingEnv;
-import androidx.room.compiler.processing.XProcessingEnvConfig;
-import androidx.room.compiler.processing.XProcessingStep;
-import androidx.room.compiler.processing.XRoundEnv;
-import androidx.room.compiler.processing.XTypeElement;
+import androidx.room3.compiler.processing.XProcessingEnv;
+import androidx.room3.compiler.processing.XProcessingEnvConfig;
+import androidx.room3.compiler.processing.XProcessingStep;
+import androidx.room3.compiler.processing.XRoundEnv;
+import androidx.room3.compiler.processing.XTypeElement;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
 import com.google.errorprone.annotations.CheckReturnValue;
@@ -42,7 +42,6 @@ import dagger.internal.codegen.binding.ProductionBinding;
 import dagger.internal.codegen.bindinggraphvalidation.BindingGraphValidationModule;
 import dagger.internal.codegen.compileroption.CompilerOptions;
 import dagger.internal.codegen.componentgenerator.ComponentGeneratorModule;
-import dagger.internal.codegen.kotlin.KotlinMetadataFactory;
 import dagger.internal.codegen.processingstep.ProcessingStepsModule;
 import dagger.internal.codegen.validation.AnyBindingMethodValidator;
 import dagger.internal.codegen.validation.AssistedValidator;
@@ -70,7 +69,9 @@ import javax.tools.Diagnostic.Kind;
 /** An implementation of Dagger's component processor that is shared between Javac and KSP. */
 final class DelegateComponentProcessor {
   static final XProcessingEnvConfig PROCESSING_ENV_CONFIG =
-      new XProcessingEnvConfig.Builder().disableAnnotatedElementValidation(true).build();
+      new XProcessingEnvConfig.Builder()
+          .disableAnnotatedElementValidation(true)
+          .build();
 
   @Inject InjectBindingRegistry injectBindingRegistry;
   @Inject SourceFileGenerator<ContributionBinding> factoryGenerator;
@@ -191,10 +192,6 @@ final class DelegateComponentProcessor {
     @Binds
     @IntoSet
     ClearableCache assistedValidator(AssistedValidator cache);
-
-    @Binds
-    @IntoSet
-    ClearableCache kotlinMetadata(KotlinMetadataFactory cache);
   }
 
   @Module

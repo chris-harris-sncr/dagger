@@ -18,25 +18,24 @@ package dagger.hilt.android.processor.internal.androidentrypoint;
 
 import static dagger.internal.codegen.extension.DaggerCollectors.toOptional;
 
-import androidx.room.compiler.processing.JavaPoetExtKt;
-import androidx.room.compiler.processing.XAnnotated;
-import androidx.room.compiler.processing.XExecutableParameterElement;
-import androidx.room.compiler.processing.XFiler;
-import androidx.room.compiler.processing.XMethodElement;
-import androidx.room.compiler.processing.XProcessingEnv;
-import androidx.room.compiler.processing.XTypeParameterElement;
+import androidx.room3.compiler.processing.JavaPoetExtKt;
+import androidx.room3.compiler.processing.XAnnotated;
+import androidx.room3.compiler.processing.XExecutableParameterElement;
+import androidx.room3.compiler.processing.XFiler;
+import androidx.room3.compiler.processing.XMethodElement;
+import androidx.room3.compiler.processing.XProcessingEnv;
+import androidx.room3.compiler.processing.XTypeParameterElement;
 import com.google.common.base.CaseFormat;
 import com.squareup.javapoet.ClassName;
 import com.squareup.javapoet.CodeBlock;
-import com.squareup.javapoet.FieldSpec;
 import com.squareup.javapoet.JavaFile;
 import com.squareup.javapoet.MethodSpec;
 import com.squareup.javapoet.ParameterSpec;
 import com.squareup.javapoet.TypeName;
 import com.squareup.javapoet.TypeSpec;
 import dagger.hilt.android.processor.internal.AndroidClassNames;
-import dagger.hilt.processor.internal.MethodSignature;
 import dagger.hilt.processor.internal.Processors;
+import dagger.internal.codegen.xprocessing.MethodSignature;
 import dagger.internal.codegen.xprocessing.XElements;
 import java.io.IOException;
 import java.util.Optional;
@@ -59,11 +58,6 @@ public final class ActivityGenerator {
     }
   }
 
-  private static final FieldSpec SAVED_STATE_HANDLE_HOLDER_FIELD =
-      FieldSpec.builder(AndroidClassNames.SAVED_STATE_HANDLE_HOLDER, "savedStateHandleHolder")
-          .addModifiers(Modifier.PRIVATE)
-          .build();
-
   private final XProcessingEnv env;
   private final AndroidEntryPointMetadata metadata;
   private final ClassName generatedClassName;
@@ -74,10 +68,16 @@ public final class ActivityGenerator {
     generatedClassName = metadata.generatedClassName();
   }
 
-  // @Generated("ActivityGenerator")
-  // abstract class Hilt_$CLASS extends $BASE implements ComponentManager<?> {
-  //   ...
-  // }
+  /**
+   * Generates the Hilt base {@code Activity} class.
+   *
+   * <pre>{@code
+   * @Generated("ActivityGenerator")
+   * abstract class Hilt_$CLASS extends $BASE implements ComponentManager<?> {
+   *   ...
+   * }
+   * }</pre>
+   */
   public void generate() throws IOException {
     TypeSpec.Builder builder =
         TypeSpec.classBuilder(generatedClassName.simpleName())
@@ -96,8 +96,7 @@ public final class ActivityGenerator {
       builder.addMethod(init());
       if (!metadata.overridesAndroidEntryPointClass()) {
         builder
-            .addField(SAVED_STATE_HANDLE_HOLDER_FIELD)
-            .addMethod(initSavedStateHandleHolderMethod())
+            .addMethod(initSavedStateHandleHoldersMethod())
             .addMethod(onCreateComponentActivity())
             .addMethod(onDestroyComponentActivity());
       }
@@ -123,14 +122,20 @@ public final class ActivityGenerator {
             XFiler.Mode.Isolating);
   }
 
-  // private void init() {
-  //   addOnContextAvailableListener(new OnContextAvailableListener() {
-  //     @Override
-  //     public void onContextAvailable(Context context) {
-  //       inject();
-  //     }
-  //   });
-  // }
+  /**
+   * Returns the {@code _initHiltInternal} method that registers the context-available listener.
+   *
+   * <pre>{@code
+   * private void _initHiltInternal() {
+   *   addOnContextAvailableListener(new OnContextAvailableListener() {
+   *     @Override
+   *     public void onContextAvailable(Context context) {
+   *       inject();
+   *     }
+   *   });
+   * }
+   * }</pre>
+   */
   private MethodSpec init() {
     return MethodSpec.methodBuilder("_initHiltInternal")
         .addModifiers(Modifier.PRIVATE)
@@ -149,11 +154,17 @@ public final class ActivityGenerator {
         .build();
   }
 
-  // @Override
-  // public ViewModelProvider.Factory getDefaultViewModelProviderFactory() {
-  //   return DefaultViewModelFactories.getActivityFactory(
-  //       this, super.getDefaultViewModelProviderFactory());
-  // }
+  /**
+   * Returns the {@code getDefaultViewModelProviderFactory} override for Hilt ViewModels.
+   *
+   * <pre>{@code
+   * @Override
+   * public ViewModelProvider.Factory getDefaultViewModelProviderFactory() {
+   *   return DefaultViewModelFactories.getActivityFactory(
+   *       this, super.getDefaultViewModelProviderFactory());
+   * }
+   * }</pre>
+   */
   private MethodSpec getDefaultViewModelProviderFactory() {
     MethodSpec.Builder builder = MethodSpec.methodBuilder("getDefaultViewModelProviderFactory")
         .addAnnotation(Override.class)
@@ -174,12 +185,17 @@ public final class ActivityGenerator {
         .build();
   }
 
-  // @Override
-  // public void onCreate(Bundle bundle) {
-  //   super.onCreate(savedInstanceState);
-  //   initSavedStateHandleHolder();
-  // }
-  //
+  /**
+   * Returns the {@code onCreate} override that initializes saved state handle holders.
+   *
+   * <pre>{@code
+   * @Override
+   * public void onCreate(Bundle bundle) {
+   *   super.onCreate(savedInstanceState);
+   *   componentManager().initSavedStateHandleHolders();
+   * }
+   * }</pre>
+   */
   private MethodSpec onCreateComponentActivity() {
     XMethodElement nearestSuperClassMethod =
         Generators.nearestSuperClassMethod(ActivityMethod.ON_CREATE.signature, metadata);
@@ -210,29 +226,26 @@ public final class ActivityGenerator {
         .addModifiers(XElements.getModifiers(nearestSuperClassMethod))
         .addParameter(parameterBuilder.build())
         .addStatement("super.onCreate(savedInstanceState)")
-        .addStatement("initSavedStateHandleHolder()")
+        .addStatement("initSavedStateHandleHolders()")
         .build();
   }
 
-  // private void initSavedStateHandleHolder() {
-  //   savedStateHandleHolder = componentManager().getSavedStateHandleHolder();
-  //   if (savedStateHandleHolder.isInvalid()) {
-  //     savedStateHandleHolder.setExtras(getDefaultViewModelCreationExtras());
-  //   }
-  // }
-  private MethodSpec initSavedStateHandleHolderMethod() {
-    MethodSpec.Builder builder = MethodSpec.methodBuilder("initSavedStateHandleHolder")
-        .addModifiers(Modifier.PRIVATE);
+  /**
+   * Returns the {@code initSavedStateHandleHolders} helper method.
+   *
+   * <pre>{@code
+   * private void initSavedStateHandleHolders() {
+   *   componentManager().initSavedStateHandleHolders();
+   * }
+   * }</pre>
+   */
+  private MethodSpec initSavedStateHandleHoldersMethod() {
+    MethodSpec.Builder builder =
+        MethodSpec.methodBuilder("initSavedStateHandleHolders").addModifiers(Modifier.PRIVATE);
     if (metadata.allowsOptionalInjection()) {
       builder.beginControlFlow("if (optionalInjectParentUsesHilt(optionalInjectGetParent()))");
     }
-    builder
-        .addStatement(
-            "$N = componentManager().getSavedStateHandleHolder()", SAVED_STATE_HANDLE_HOLDER_FIELD)
-        .beginControlFlow("if ($N.isInvalid())", SAVED_STATE_HANDLE_HOLDER_FIELD)
-        .addStatement(
-            "$N.setExtras(getDefaultViewModelCreationExtras())", SAVED_STATE_HANDLE_HOLDER_FIELD)
-        .endControlFlow();
+    builder.addStatement("componentManager().initSavedStateHandleHolders()");
     if (metadata.allowsOptionalInjection()) {
       builder.endControlFlow();
     }
@@ -248,13 +261,17 @@ public final class ActivityGenerator {
         .anyMatch(annotation -> annotation.getClassName().simpleName().equals("Nullable"));
   }
 
-  // @Override
-  // public void onDestroy() {
-  //   super.onDestroy();
-  //   if (savedStateHandleHolder != null) {
-  //     savedStateHandleHolder.clear();
-  //   }
-  // }
+  /**
+   * Returns the {@code onDestroy} override that clears saved state handle holders.
+   *
+   * <pre>{@code
+   * @Override
+   * public void onDestroy() {
+   *   super.onDestroy();
+   *   componentManager().clearSavedStateHandleHolders();
+   * }
+   * }</pre>
+   */
   private MethodSpec onDestroyComponentActivity() {
     XMethodElement nearestSuperClassMethod =
         Generators.nearestSuperClassMethod(ActivityMethod.ON_DESTROY.signature, metadata);
@@ -270,9 +287,7 @@ public final class ActivityGenerator {
         .addAnnotation(Override.class)
         .addModifiers(XElements.getModifiers(nearestSuperClassMethod))
         .addStatement("super.onDestroy()")
-        .beginControlFlow("if ($N != null)", SAVED_STATE_HANDLE_HOLDER_FIELD)
-        .addStatement("$N.clear()", SAVED_STATE_HANDLE_HOLDER_FIELD)
-        .endControlFlow()
+        .addStatement("componentManager().clearSavedStateHandleHolders()")
         .build();
   }
 

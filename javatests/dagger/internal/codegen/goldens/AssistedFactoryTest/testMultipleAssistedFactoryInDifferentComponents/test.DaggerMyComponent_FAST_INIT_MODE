@@ -2,7 +2,8 @@ package test;
 
 import dagger.internal.DaggerGenerated;
 import dagger.internal.Provider;
-import dagger.internal.SingleCheck;
+import dagger.internal.SingleCheckSwitchingProvider;
+import dagger.internal.SwitchingProvider;
 import javax.annotation.processing.Generated;
 
 @DaggerGenerated
@@ -36,19 +37,21 @@ final class DaggerMyComponent {
     }
 
     public MyComponent build() {
-      return new MyComponentImpl();
+      return new ComponentImpl();
     }
   }
 
   private static final class MySubcomponentImpl implements MySubcomponent {
-    private final MyComponentImpl myComponentImpl;
+    private final ComponentImpl componentImpl;
 
     private final MySubcomponentImpl mySubcomponentImpl = this;
 
+    private SwitchingProviderImpl<Object> sharedSwitchingProvider;
+
     Provider<MySubcomponentAssistedFactory> mySubcomponentAssistedFactoryProvider;
 
-    MySubcomponentImpl(MyComponentImpl myComponentImpl) {
-      this.myComponentImpl = myComponentImpl;
+    MySubcomponentImpl(ComponentImpl componentImpl) {
+      this.componentImpl = componentImpl;
 
       initialize();
 
@@ -56,7 +59,8 @@ final class DaggerMyComponent {
 
     @SuppressWarnings("unchecked")
     private void initialize() {
-      this.mySubcomponentAssistedFactoryProvider = SingleCheck.provider(new SwitchingProvider<MySubcomponentAssistedFactory>(myComponentImpl, mySubcomponentImpl, 0));
+      this.sharedSwitchingProvider = new SwitchingProviderImpl<>(componentImpl, mySubcomponentImpl, -1);
+      this.mySubcomponentAssistedFactoryProvider = SingleCheckSwitchingProvider.provider(sharedSwitchingProvider, 0);
     }
 
     @Override
@@ -64,23 +68,28 @@ final class DaggerMyComponent {
       return mySubcomponentAssistedFactoryProvider.get();
     }
 
-    private static final class SwitchingProvider<T> implements Provider<T> {
-      private final MyComponentImpl myComponentImpl;
+    private static final class SwitchingProviderImpl<T> implements SwitchingProvider<T>, Provider<T> {
+      private final ComponentImpl componentImpl;
 
       private final MySubcomponentImpl mySubcomponentImpl;
 
       private final int id;
 
-      SwitchingProvider(MyComponentImpl myComponentImpl, MySubcomponentImpl mySubcomponentImpl,
+      SwitchingProviderImpl(ComponentImpl componentImpl, MySubcomponentImpl mySubcomponentImpl,
           int id) {
-        this.myComponentImpl = myComponentImpl;
+        this.componentImpl = componentImpl;
         this.mySubcomponentImpl = mySubcomponentImpl;
         this.id = id;
       }
 
       @Override
-      @SuppressWarnings("unchecked")
       public T get() {
+        return get(id);
+      }
+
+      @Override
+      @SuppressWarnings("unchecked")
+      public T get(int id) {
         switch (id) {
           case 0: // test.MySubcomponentAssistedFactory
           return (T) new MySubcomponentAssistedFactory() {
@@ -96,12 +105,14 @@ final class DaggerMyComponent {
     }
   }
 
-  private static final class MyComponentImpl implements MyComponent {
-    private final MyComponentImpl myComponentImpl = this;
+  private static final class ComponentImpl implements MyComponent {
+    private final ComponentImpl componentImpl = this;
+
+    private SwitchingProviderImpl<Object> sharedSwitchingProvider;
 
     Provider<MyComponentAssistedFactory> myComponentAssistedFactoryProvider;
 
-    MyComponentImpl() {
+    ComponentImpl() {
 
       initialize();
 
@@ -109,7 +120,8 @@ final class DaggerMyComponent {
 
     @SuppressWarnings("unchecked")
     private void initialize() {
-      this.myComponentAssistedFactoryProvider = SingleCheck.provider(new SwitchingProvider<MyComponentAssistedFactory>(myComponentImpl, 0));
+      this.sharedSwitchingProvider = new SwitchingProviderImpl<>(componentImpl, -1);
+      this.myComponentAssistedFactoryProvider = SingleCheckSwitchingProvider.provider(sharedSwitchingProvider, 0);
     }
 
     @Override
@@ -119,22 +131,27 @@ final class DaggerMyComponent {
 
     @Override
     public MySubcomponent mySubcomponent() {
-      return new MySubcomponentImpl(myComponentImpl);
+      return new MySubcomponentImpl(componentImpl);
     }
 
-    private static final class SwitchingProvider<T> implements Provider<T> {
-      private final MyComponentImpl myComponentImpl;
+    private static final class SwitchingProviderImpl<T> implements SwitchingProvider<T>, Provider<T> {
+      private final ComponentImpl componentImpl;
 
       private final int id;
 
-      SwitchingProvider(MyComponentImpl myComponentImpl, int id) {
-        this.myComponentImpl = myComponentImpl;
+      SwitchingProviderImpl(ComponentImpl componentImpl, int id) {
+        this.componentImpl = componentImpl;
         this.id = id;
       }
 
       @Override
-      @SuppressWarnings("unchecked")
       public T get() {
+        return get(id);
+      }
+
+      @Override
+      @SuppressWarnings("unchecked")
+      public T get(int id) {
         switch (id) {
           case 0: // test.MyComponentAssistedFactory
           return (T) new MyComponentAssistedFactory() {

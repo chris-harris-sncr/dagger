@@ -20,10 +20,10 @@ import static com.google.common.truth.Truth.assertThat;
 import static dagger.internal.codegen.xprocessing.XFunSpecs.constructorBuilder;
 import static org.junit.Assert.assertThrows;
 
-import androidx.room.compiler.codegen.XClassName;
-import androidx.room.compiler.codegen.XTypeSpec;
-import androidx.room.compiler.processing.util.CompilationResultSubject;
-import androidx.room.compiler.processing.util.Source;
+import androidx.room3.compiler.codegen.XClassName;
+import androidx.room3.compiler.codegen.XTypeSpec;
+import androidx.room3.compiler.processing.util.CompilationResultSubject;
+import androidx.room3.compiler.processing.util.Source;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import dagger.internal.codegen.xprocessing.XTypeNames;
@@ -1479,7 +1479,8 @@ public class ComponentProcessorTest {
               subject.hasWarningCount(0);
 
               String generatedFileTemplate =
-                  "dagger/internal/codegen/ComponentProcessorTestClasses_%s_MembersInjector.java";
+                  "dagger/internal/codegen/ComponentProcessorTestClasses_%s_MembersInjector"
+                      + (compilerMode.isKotlinCodegenEnabled() ? ".kt" : ".java");
               String noteTemplate =
                   "Generating a MembersInjector for "
                       + "dagger.internal.codegen.ComponentProcessorTestClasses.%s.";
@@ -1897,7 +1898,6 @@ public class ComponentProcessorTest {
             });
   }
 
-  @org.junit.Ignore // TODO(b/394093156): This is a known issue with JDK17.
   @Test
   public void justInTimeAtInjectConstructor_hasGeneratedQualifier() throws Exception {
     Source injected =
@@ -1953,7 +1953,6 @@ public class ComponentProcessorTest {
           });
   }
 
-  @org.junit.Ignore // TODO(b/394093156): This is a known issue with JDK17.
   @Test
   public void moduleHasGeneratedQualifier() throws Exception {
     Source module =

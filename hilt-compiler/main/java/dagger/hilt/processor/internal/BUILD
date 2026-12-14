@@ -73,27 +73,11 @@ java_library(
     ],
     deps = [
         ":classnames",
+        ":lazy_string",
         ":processor_errors",
         "//dagger-compiler:xprocessing",
         "//dagger-spi",
-        "//hilt-compiler/main/java/dagger/hilt/processor/internal/kotlin",
         "//third_party/java/guava/base",
-        "//third_party/java/guava/collect",
-        "//third_party/java/javapoet",
-        "//third_party/kotlin/kotlin:kotlin_stdlib",
-        "//third_party/kotlin/kotlin_symbol_processing:symbol-processing-api",
-    ],
-)
-
-java_library(
-    name = "method_signature",
-    srcs = [
-        "MethodSignature.java",
-    ],
-    deps = [
-        "//dagger-compiler:xprocessing",
-        "//dagger-spi",
-        "//third_party/java/auto:value",
         "//third_party/java/guava/collect",
         "//third_party/java/javapoet",
     ],
@@ -116,8 +100,6 @@ java_library(
     ],
     deps = [
         ":processors",
-        "//third_party/java/guava/base",
-        "//third_party/java/guava/collect",
         "//third_party/java/javapoet",
     ],
 )
@@ -129,11 +111,10 @@ java_library(
     ],
     deps = [
         ":classnames",
+        ":lazy_string",
         ":processor_errors",
-        ":processors",
         "//dagger-compiler:xprocessing",
         "//dagger-spi",
-        "//third_party/java/auto:common",
         "//third_party/java/guava/collect",
         "//third_party/java/javapoet",
     ],
@@ -178,6 +159,11 @@ java_library(
         "//third_party/java/guava/collect",
         "//third_party/java/javapoet",
     ],
+)
+
+java_library(
+    name = "lazy_string",
+    srcs = ["LazyString.java"],
 )
 
 kt_jvm_library(

@@ -16,12 +16,12 @@
 
 package dagger.internal.codegen.base;
 
-import static androidx.room.compiler.processing.XElementKt.isMethod;
-import static androidx.room.compiler.processing.XElementKt.isTypeElement;
-import static androidx.room.compiler.processing.XElementKt.isVariableElement;
-import static androidx.room.compiler.processing.XTypeKt.isArray;
-import static androidx.room.compiler.processing.compat.XConverters.toJavac;
-import static androidx.room.compiler.processing.compat.XConverters.toXProcessing;
+import static androidx.room3.compiler.processing.XElementKt.isMethod;
+import static androidx.room3.compiler.processing.XElementKt.isTypeElement;
+import static androidx.room3.compiler.processing.XElementKt.isVariableElement;
+import static androidx.room3.compiler.processing.XTypeKt.isArray;
+import static androidx.room3.compiler.processing.compat.XConverters.toJavac;
+import static androidx.room3.compiler.processing.compat.XConverters.toXProcessing;
 import static com.google.common.base.Preconditions.checkNotNull;
 import static dagger.internal.codegen.extension.DaggerStreams.toImmutableList;
 import static dagger.internal.codegen.xprocessing.XAnnotationValues.getKindName;
@@ -44,20 +44,19 @@ import static dagger.internal.codegen.xprocessing.XTypes.getKindName;
 import static dagger.internal.codegen.xprocessing.XTypes.isDeclared;
 import static dagger.internal.codegen.xprocessing.XTypes.isTypeOf;
 import static dagger.internal.codegen.xprocessing.XTypes.isTypeVariable;
-import static dagger.internal.codegen.xprocessing.XTypes.isWildcard;
 
-import androidx.room.compiler.codegen.XClassName;
-import androidx.room.compiler.codegen.XTypeName;
-import androidx.room.compiler.processing.XAnnotation;
-import androidx.room.compiler.processing.XAnnotationValue;
-import androidx.room.compiler.processing.XElement;
-import androidx.room.compiler.processing.XExecutableElement;
-import androidx.room.compiler.processing.XExecutableType;
-import androidx.room.compiler.processing.XProcessingEnv;
-import androidx.room.compiler.processing.XProcessingEnv.Backend;
-import androidx.room.compiler.processing.XType;
-import androidx.room.compiler.processing.XTypeElement;
-import androidx.room.compiler.processing.compat.XConverters;
+import androidx.room3.compiler.codegen.XClassName;
+import androidx.room3.compiler.codegen.XTypeName;
+import androidx.room3.compiler.processing.XAnnotation;
+import androidx.room3.compiler.processing.XAnnotationValue;
+import androidx.room3.compiler.processing.XElement;
+import androidx.room3.compiler.processing.XExecutableElement;
+import androidx.room3.compiler.processing.XExecutableType;
+import androidx.room3.compiler.processing.XProcessingEnv;
+import androidx.room3.compiler.processing.XProcessingEnv.Backend;
+import androidx.room3.compiler.processing.XType;
+import androidx.room3.compiler.processing.XTypeElement;
+import androidx.room3.compiler.processing.compat.XConverters;
 import com.google.common.base.Ascii;
 import com.google.common.collect.ImmutableList;
 import com.google.errorprone.annotations.CanIgnoreReturnValue;
@@ -69,6 +68,8 @@ import dagger.internal.codegen.xprocessing.XElements;
 import dagger.internal.codegen.xprocessing.XExecutableTypes;
 import dagger.internal.codegen.xprocessing.XTypeNames;
 import dagger.internal.codegen.xprocessing.XTypes;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
@@ -114,11 +115,16 @@ public final class DaggerSuperficialValidation {
 
   private final boolean isStrictValidationEnabled;
   private final XProcessingEnv processingEnv;
+  private final KeywordValidator keywordValidator;
 
   @Inject
-  DaggerSuperficialValidation(XProcessingEnv processingEnv, CompilerOptions compilerOptions) {
+  DaggerSuperficialValidation(
+      XProcessingEnv processingEnv,
+      CompilerOptions compilerOptions,
+      KeywordValidator keywordValidator) {
     this.processingEnv = processingEnv;
     this.isStrictValidationEnabled = compilerOptions.strictSuperficialValidation();
+    this.keywordValidator = keywordValidator;
   }
 
   /**
@@ -133,20 +139,22 @@ public final class DaggerSuperficialValidation {
     try {
       // In XProcessing, there is no generic way to get an element "asType" so we break this down
       // differently for different element kinds.
+      String kindName = Ascii.toLowerCase(getKindName(element));
       if (isTypeElement(element)) {
-        validateType(Ascii.toLowerCase(getKindName(element)), asTypeElement(element).getType());
+        validateType(kindName, asTypeElement(element).getType());
       } else if (isVariableElement(element)) {
-        validateType(
-            Ascii.toLowerCase(getKindName(element)) + " type", asVariable(element).getType());
+        validateType(kindName + " type", asVariable(element).getType());
       } else if (isExecutable(element)) {
         validateExecutableType(asExecutable(element).getExecutableType());
       } else if (isEnumEntry(element)) {
-        validateType(
-            Ascii.toLowerCase(getKindName(element)),
-            asEnumEntry(element).getEnumTypeElement().getType());
+        validateType(kindName, asEnumEntry(element).getEnumTypeElement().getType());
       }
     } catch (RuntimeException exception) {
       throw ValidationException.from(exception).append(element);
+    }
+    ValidationReport report = keywordValidator.validateJavaKeyword(element);
+    if (!report.isClean()) {
+      throw new ValidationException.JavaKeywordErrorType(report);
     }
   }
 
@@ -195,7 +203,7 @@ public final class DaggerSuperficialValidation {
    * Validates the type of the given annotation.
    *
    * <p>The annotation is assumed to be annotating the given element, but this is not checked. The
-   * element is only in the error message if a {@link ValidatationException} is thrown.
+   * element is only in the error message if a {@link ValidationException} is thrown.
    *
    * <p>Note: this method does not validate annotation values. This method is useful if you care
    * about the annotation's annotations (e.g. to check for {@code Scope} or {@code Qualifier}). In
@@ -242,6 +250,7 @@ public final class DaggerSuperficialValidation {
   }
 
   private void validateTypeHierarchy(String desc, XType type, Set<XTypeName> visited) {
+    checkNotNull(type);
     if (!visited.add(type.asTypeName())) {
       return;
     }
@@ -250,12 +259,28 @@ public final class DaggerSuperficialValidation {
       if (isArray(type)) {
         validateTypeHierarchy("array component type", asArray(type).getComponentType(), visited);
       } else if (isDeclared(type)) {
-        type.getTypeArguments()
+        type.getTypeArguments().stream()
+            // Validation only depends on the type so we can strip the variance if it's present.
+            .map(XTypes::getInvariantType)
             .forEach(typeArg -> validateTypeHierarchy("type argument", typeArg, visited));
         type.getSuperTypes()
             .forEach(supertype -> validateTypeHierarchy("supertype", supertype, visited));
-      } else if (isWildcard(type) && type.extendsBound() != null) {
-        validateTypeHierarchy("extends bound type", type.extendsBound(), visited);
+
+        // XType.getSuperTypes() misses some error types due to a bug in Javac that causes error
+        // types to be excluded from the supertype list (b/444278301). To work around this, we
+        // additionally check XTypeElement.getSuperClass() and XTypeElement.getSuperInterfaces()
+        // to ensure we catch them.
+        // TODO(b/444278301): Remove this workaround once this Javac bug is fixed.
+        XTypeElement typeElement = type.getTypeElement();
+        if (typeElement != null) {
+          if (typeElement.getSuperClass() != null) {
+            validateTypeHierarchy("supertype", typeElement.getSuperClass(), visited);
+          }
+          typeElement
+              .getSuperInterfaces()
+              .forEach(
+                  superInterface -> validateTypeHierarchy("supertype", superInterface, visited));
+        }
       } else if (isTypeVariable(type)) {
         asTypeVariable(type)
             .getUpperBounds()
@@ -351,11 +376,10 @@ public final class DaggerSuperficialValidation {
             throw new ValidationException.KnownErrorType(type);
           }
         }
-        type.getTypeArguments().forEach(typeArg -> validateType("type argument", typeArg));
-      } else if (isWildcard(type)) {
-        if (type.extendsBound() != null) {
-          validateType("extends bound type", type.extendsBound());
-        }
+        type.getTypeArguments().stream()
+            // Validation only depends on the type so we can strip the variance if it's present.
+            .map(XTypes::getInvariantType)
+            .forEach(typeArg -> validateType("type argument", typeArg));
       } else if (isErrorKind(type)) {
         throw new ValidationException.KnownErrorType(type);
       }
@@ -402,6 +426,9 @@ public final class DaggerSuperficialValidation {
   private ImmutableList<XType> getTypeVariables(XExecutableType executableType) {
     switch (processingEnv.getBackend()) {
       case JAVAC:
+        if (isMethodType(executableType)) {
+          return ImmutableList.copyOf(asMethodType(executableType).getTypeVariables());
+        }
         return toJavac(executableType).getTypeVariables().stream()
             .map(typeVariable -> toXProcessing(typeVariable, processingEnv))
             .collect(toImmutableList());
@@ -539,6 +566,19 @@ public final class DaggerSuperficialValidation {
       }
     }
 
+    /** A {@link ValidationException} that originated from a Java keyword error type. */
+    public static final class JavaKeywordErrorType extends ValidationException {
+      private final ValidationReport report;
+
+      public JavaKeywordErrorType(ValidationReport report) {
+        this.report = report;
+      }
+
+      public ValidationReport getReport() {
+        return report;
+      }
+    }
+
     /** A {@link ValidationException} that originated from an unknown error type. */
     public static final class UnknownErrorType extends ValidationException {}
 
@@ -596,6 +636,7 @@ public final class DaggerSuperficialValidation {
               Ascii.toLowerCase(getKindName(type)),
               XExecutableTypes.toStableString(type)));
     }
+
     /**
      * Appends a message for the given annotation and returns this instance of {@link
      * ValidationException}
@@ -627,7 +668,23 @@ public final class DaggerSuperficialValidation {
 
     @Override
     public String getMessage() {
-      return String.format("\n  Validation trace:\n    => %s", getTrace());
+      try {
+        return String.format("\n  Validation trace:\n    => %s", getTrace());
+      } catch (RuntimeException e) {
+        // TODO(b/522448305): Remove this workaround once the underlying KSP bug is fixed.
+        // Note: This block (if executed) will be loaded from a different class loader, and
+        // therefore Guava dependency is avoided in the implementation.
+        StringWriter stringWriter = new StringWriter();
+        try (PrintWriter printWriter = new PrintWriter(stringWriter)) {
+          e.printStackTrace(printWriter);
+        }
+        return String.format(
+            "\n  Validation trace (incomplete due to %s):\n\n"
+                + "// Stack trace in message (start)\n"
+                + "%s"
+                + "// Stack trace in message (end)\n",
+            e.getClass().getSimpleName(), stringWriter.toString());
+      }
     }
 
     public String getTrace() {

@@ -18,9 +18,9 @@ package dagger.internal.codegen;
 
 import static dagger.internal.codegen.xprocessing.XFunSpecs.constructorBuilder;
 
-import androidx.room.compiler.codegen.XClassName;
-import androidx.room.compiler.codegen.XTypeSpec;
-import androidx.room.compiler.processing.util.Source;
+import androidx.room3.compiler.codegen.XClassName;
+import androidx.room3.compiler.codegen.XTypeSpec;
+import androidx.room3.compiler.processing.util.Source;
 import dagger.internal.codegen.xprocessing.XTypeSpecs;
 import dagger.testing.compile.CompilerTests;
 import dagger.testing.golden.GoldenFileRule;
@@ -790,7 +790,7 @@ public class SubcomponentValidationTest {
             "class TestModule {",
             "  @Provides Sub.Builder providesConflictsWithModuleSubcomponents() { return null; }",
             "  @Provides Object usesSubcomponentBuilder(Sub.Builder builder) {",
-            "    return new Builder().toString();",
+            "    return builder.toString();",
             "  }",
             "}");
 
@@ -883,5 +883,98 @@ public class SubcomponentValidationTest {
             subject.hasErrorCount(0);
             subject.hasWarningCount(0);
           });
+  }
+
+  @Test
+  public void subcomponentSupertypeEnclosingConflictingImplName_compilesCleanly() {
+    // A `@Singleton` dependency scoped to `ParentComponent` and requested by each subcomponent
+    // ensures that the generated subcomponent implementations hold and reference a field of the
+    // parent component implementation type (`parentComponentImpl`), which would fail to compile if
+    // the parent or subcomponent implementation class name were shadowed by an inherited enclosed
+    // type from `ParentSub1` or `ParentSub2`.
+    Source dep =
+        CompilerTests.javaSource(
+            "test.Dep",
+            "package test;",
+            "",
+            "import javax.inject.Inject;",
+            "import javax.inject.Singleton;",
+            "",
+            "@Singleton",
+            "final class Dep {",
+            "  @Inject Dep() {}",
+            "}");
+    Source parentSub1 =
+        CompilerTests.javaSource(
+            "test.ParentSub1",
+            "package test;",
+            "",
+            "import dagger.Subcomponent;",
+            "",
+            "public interface ParentSub1 {",
+            "  Dep dep();",
+            "",
+            "  interface SubImpl {}",
+            "",
+            "  @Subcomponent",
+            "  interface Sub extends ParentSub1 {",
+            "    @Subcomponent.Builder",
+            "    interface Builder {",
+            "      Sub build();",
+            "    }",
+            "  }",
+            "}");
+    Source parentSub2 =
+        CompilerTests.javaSource(
+            "test.ParentSub2",
+            "package test;",
+            "",
+            "import dagger.Subcomponent;",
+            "",
+            "public interface ParentSub2 {",
+            "  Dep dep();",
+            "",
+            "  @Subcomponent",
+            "  interface ComponentImpl extends ParentSub2 {",
+            "    @Subcomponent.Builder",
+            "    interface Builder {",
+            "      ComponentImpl build();",
+            "    }",
+            "  }",
+            "}");
+    Source parent =
+        CompilerTests.javaSource(
+            "test.ParentComponent",
+            "package test;",
+            "",
+            "import dagger.Component;",
+            "import javax.inject.Singleton;",
+            "",
+            "@Singleton",
+            "@Component",
+            "interface ParentComponent {",
+            "  // Tests when a subcomponent's supertype (`ParentSub1`) encloses a type (`SubImpl`)",
+            "  // that conflicts with the subcomponent's own default implementation name (`SubImpl`),",
+            "  // forcing it to be disambiguated to `PS1_SubImpl`.",
+            "  ParentSub1.Sub.Builder sub1Builder();",
+            "",
+            "  // Tests when a subcomponent's supertype (`ParentSub2`) encloses a type",
+            "  // (`ComponentImpl`) that conflicts with the root component's default",
+            "  // implementation name (`ComponentImpl`), forcing it to be disambiguated to",
+            "  // `t_ComponentImpl`.",
+            "  ParentSub2.ComponentImpl.Builder sub2Builder();",
+            "}");
+    CompilerTests.daggerCompiler(dep, parentSub1, parentSub2, parent)
+        .withProcessingOptions(compilerMode.processorOptions())
+        .compile(
+            subject -> {
+              subject.hasErrorCount(0);
+              subject
+                  .generatedSourceFileWithPath("test/DaggerParentComponent.java")
+                  .contains("class PS1_SubImpl");
+              subject
+                  .generatedSourceFileWithPath("test/DaggerParentComponent.java")
+                  .contains("class t_ComponentImpl");
+            });
   }
 }

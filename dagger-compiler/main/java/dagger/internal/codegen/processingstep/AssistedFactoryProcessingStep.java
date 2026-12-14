@@ -19,6 +19,7 @@ package dagger.internal.codegen.processingstep;
 import static com.google.common.collect.Iterables.getOnlyElement;
 import static dagger.internal.codegen.binding.AssistedInjectionAnnotations.assistedFactoryMethods;
 import static dagger.internal.codegen.binding.AssistedInjectionAnnotations.assistedInjectedConstructors;
+import static dagger.internal.codegen.binding.SourceFiles.bindingTypeElementTypeVariableNames;
 import static dagger.internal.codegen.binding.SourceFiles.generatedClassNameForBinding;
 import static dagger.internal.codegen.extension.DaggerStreams.toImmutableList;
 import static dagger.internal.codegen.xprocessing.Accessibility.accessibleTypeName;
@@ -35,27 +36,31 @@ import static dagger.internal.codegen.xprocessing.XTypeNames.daggerProviderOf;
 import static dagger.internal.codegen.xprocessing.XTypeNames.javaxProviderOf;
 import static dagger.internal.codegen.xprocessing.XTypes.isDeclared;
 import static java.util.stream.Collectors.joining;
+import static javax.lang.model.element.Modifier.ABSTRACT;
 import static javax.lang.model.element.Modifier.FINAL;
 import static javax.lang.model.element.Modifier.PRIVATE;
 import static javax.lang.model.element.Modifier.PUBLIC;
 import static javax.lang.model.element.Modifier.STATIC;
 
-import androidx.room.compiler.codegen.XClassName;
-import androidx.room.compiler.codegen.XCodeBlock;
-import androidx.room.compiler.codegen.XFunSpec;
-import androidx.room.compiler.codegen.XTypeName;
-import androidx.room.compiler.codegen.XTypeSpec;
-import androidx.room.compiler.processing.XElement;
-import androidx.room.compiler.processing.XExecutableParameterElement;
-import androidx.room.compiler.processing.XFiler;
-import androidx.room.compiler.processing.XMessager;
-import androidx.room.compiler.processing.XMethodElement;
-import androidx.room.compiler.processing.XProcessingEnv;
-import androidx.room.compiler.processing.XType;
-import androidx.room.compiler.processing.XTypeElement;
+import androidx.room3.compiler.codegen.XClassName;
+import androidx.room3.compiler.codegen.XCodeBlock;
+import androidx.room3.compiler.codegen.XFunSpec;
+import androidx.room3.compiler.codegen.XTypeName;
+import androidx.room3.compiler.codegen.XTypeSpec;
+import androidx.room3.compiler.processing.XElement;
+import androidx.room3.compiler.processing.XExecutableParameterElement;
+import androidx.room3.compiler.processing.XFiler;
+import androidx.room3.compiler.processing.XMessager;
+import androidx.room3.compiler.processing.XMethodElement;
+import androidx.room3.compiler.processing.XProcessingEnv;
+import androidx.room3.compiler.processing.XType;
+import androidx.room3.compiler.processing.XTypeArgument;
+import androidx.room3.compiler.processing.XTypeElement;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
+import dagger.internal.codegen.base.DaggerSuperficialValidation;
 import dagger.internal.codegen.base.SourceFileGenerator;
+import dagger.internal.codegen.base.ValidationReport;
 import dagger.internal.codegen.binding.AssistedFactoryBinding;
 import dagger.internal.codegen.binding.AssistedInjectionAnnotations;
 import dagger.internal.codegen.binding.AssistedInjectionAnnotations.AssistedFactoryMetadata;
@@ -63,7 +68,7 @@ import dagger.internal.codegen.binding.AssistedInjectionAnnotations.AssistedPara
 import dagger.internal.codegen.binding.AssistedInjectionBinding;
 import dagger.internal.codegen.binding.BindingFactory;
 import dagger.internal.codegen.binding.MethodSignatureFormatter;
-import dagger.internal.codegen.validation.ValidationReport;
+import dagger.internal.codegen.validation.InjectValidator;
 import dagger.internal.codegen.xprocessing.XPropertySpecs;
 import dagger.internal.codegen.xprocessing.XTypeNames;
 import dagger.internal.codegen.xprocessing.XTypeSpecs;
@@ -76,13 +81,15 @@ import javax.inject.Inject;
 /** An annotation processor for {@link dagger.assisted.AssistedFactory}-annotated types. */
 final class AssistedFactoryProcessingStep extends TypeCheckingProcessingStep<XTypeElement> {
   private final XProcessingEnv processingEnv;
+
   @SuppressWarnings("HidingField")
   private final XMessager messager;
+
   private final XFiler filer;
   private final BindingFactory bindingFactory;
   private final MethodSignatureFormatter methodSignatureFormatter;
-  @SuppressWarnings("HidingField")
-  private final SuperficialValidator superficialValidator;
+  private final DaggerSuperficialValidation superficialValidation;
+  private final InjectValidator injectValidator;
 
   @Inject
   AssistedFactoryProcessingStep(
@@ -91,13 +98,20 @@ final class AssistedFactoryProcessingStep extends TypeCheckingProcessingStep<XTy
       XFiler filer,
       BindingFactory bindingFactory,
       MethodSignatureFormatter methodSignatureFormatter,
-      SuperficialValidator superficialValidator) {
+      DaggerSuperficialValidation superficialValidation,
+      InjectValidator injectValidator) {
     this.processingEnv = processingEnv;
     this.messager = messager;
     this.filer = filer;
     this.bindingFactory = bindingFactory;
     this.methodSignatureFormatter = methodSignatureFormatter;
-    this.superficialValidator = superficialValidator;
+    this.superficialValidation = superficialValidation;
+    this.injectValidator = injectValidator;
+  }
+
+  @Override
+  protected boolean requiresPreValidation() {
+    return false;
   }
 
   @Override
@@ -110,8 +124,12 @@ final class AssistedFactoryProcessingStep extends TypeCheckingProcessingStep<XTy
     ValidationReport report = new AssistedFactoryValidator().validate(factory);
     report.printMessagesTo(messager);
     if (report.isClean()) {
-      new AssistedFactoryImplGenerator()
-          .generate(bindingFactory.assistedFactoryBinding(factory, Optional.empty()));
+      AssistedFactoryBinding binding =
+          bindingFactory.assistedFactoryBinding(factory, Optional.empty());
+      new AssistedFactoryImplGenerator().generate(binding);
+      if (binding.assistedFactoryMetadata().needsToGenerateProxy()) {
+        new AssistedFactoryProxyGenerator().generate(binding);
+      }
     }
   }
 
@@ -142,12 +160,16 @@ final class AssistedFactoryProcessingStep extends TypeCheckingProcessingStep<XTy
       }
 
       for (XMethodElement method : abstractFactoryMethods) {
+        superficialValidation.validateElement(method);
         XType returnType = method.asMemberOf(factory.getType()).getReturnType();
         // The default superficial validation only applies to the @AssistedFactory-annotated
         // element, so we have to manually check the superficial validation  of the @AssistedInject
         // element before using it to ensure it's ready for processing.
         if (isDeclared(returnType)) {
-          superficialValidator.throwIfNearestEnclosingTypeNotValid(returnType.getTypeElement());
+          ValidationReport injectReport = injectValidator.validate(returnType.getTypeElement());
+          if (!injectReport.isClean()) {
+            report.addSubreport(injectReport);
+          }
         }
         if (!isAssistedInjectionType(returnType)) {
           report.addError(
@@ -237,38 +259,44 @@ final class AssistedFactoryProcessingStep extends TypeCheckingProcessingStep<XTy
       return binding.bindingElement().get();
     }
 
-    // For each @AssistedFactory-annotated type, we generates a class named "*_Impl" that implements
-    // that type.
-    //
-    // Note that this class internally delegates to the @AssistedInject generated class, which
-    // contains the actual implementation logic for creating the @AssistedInject type. The reason we
-    // need both of these generated classes is because while the @AssistedInject generated class
-    // knows how to create the @AssistedInject type, it doesn't know about all of the
-    // @AssistedFactory interfaces that it needs to extend when it's generated. Thus, the role of
-    // the @AssistedFactory generated class is purely to implement the @AssistedFactory type.
-    // Furthermore, while we could have put all of the logic into the @AssistedFactory generated
-    // class and not generate the @AssistedInject generated class, having the @AssistedInject
-    // generated class ensures we have proper accessibility to the @AssistedInject type, and reduces
-    // duplicate logic if there are multiple @AssistedFactory types for the same @AssistedInject
-    // type.
-    //
-    // Example:
-    // public class FooFactory_Impl implements FooFactory {
-    //   private final Foo_Factory delegateFactory;
-    //
-    //   FooFactory_Impl(Foo_Factory delegateFactory) {
-    //     this.delegateFactory = delegateFactory;
-    //   }
-    //
-    //   @Override
-    //   public Foo createFoo(AssistedDep assistedDep) {
-    //     return delegateFactory.get(assistedDep);
-    //   }
-    //
-    //   public static Provider<FooFactory> create(Foo_Factory delegateFactory) {
-    //     return InstanceFactory.create(new FooFactory_Impl(delegateFactory));
-    //   }
-    // }
+    /**
+     * Generates a class named {@code *_Impl} that implements each
+     * {@code @AssistedFactory}-annotated type.
+     *
+     * <p>Note that this class internally delegates to the {@code @AssistedInject} generated class,
+     * which contains the actual implementation logic for creating the {@code @AssistedInject} type.
+     * The reason we need both of these generated classes is because while the
+     * {@code @AssistedInject} generated class knows how to create the {@code @AssistedInject} type,
+     * it doesn't know about all of the {@code @AssistedFactory} interfaces that it needs to extend
+     * when it's generated. Thus, the role of the {@code @AssistedFactory} generated class is purely
+     * to implement the {@code @AssistedFactory} type. Furthermore, while we could have put all of
+     * the logic into the {@code @AssistedFactory} generated class and not generate the
+     * {@code @AssistedInject} generated class, having the {@code @AssistedInject} generated class
+     * ensures we have proper accessibility to the {@code @AssistedInject} type, and reduces
+     * duplicate logic if there are multiple {@code @AssistedFactory} types for the same
+     * {@code @AssistedInject} type.
+     *
+     * <p>Example:
+     *
+     * <pre><code>
+     * public class FooFactory_Impl implements FooFactory {
+     *   private final Foo_Factory delegateFactory;
+     *
+     *   FooFactory_Impl(Foo_Factory delegateFactory) {
+     *     this.delegateFactory = delegateFactory;
+     *   }
+     *
+     *   {@literal @}Override
+     *   public Foo createFoo(AssistedDep assistedDep) {
+     *     return delegateFactory.get(assistedDep);
+     *   }
+     *
+     *   public static Provider&lt;FooFactory&gt; create(Foo_Factory delegateFactory) {
+     *     return InstanceFactory.create(new FooFactory_Impl(delegateFactory));
+     *   }
+     * }
+     * </code></pre>
+     */
     @Override
     public ImmutableList<XTypeSpec> topLevelTypes(AssistedFactoryBinding binding) {
       XTypeElement factory = asTypeElement(binding.bindingElement().get());
@@ -285,9 +313,14 @@ final class AssistedFactoryProcessingStep extends TypeCheckingProcessingStep<XTy
         builder.superclass(factory.getType().asTypeName());
       }
 
-      AssistedFactoryMetadata metadata = AssistedFactoryMetadata.create(factory.getType());
+      AssistedFactoryMetadata metadata = binding.assistedFactoryMetadata();
+      AssistedInjectionBinding assistedInjectionBinding =
+          bindingFactory.assistedInjectionBinding(
+              getOnlyElement(assistedInjectedConstructors(metadata.assistedInjectElement())),
+              Optional.empty());
       String delegateName = "delegateFactory";
-      XTypeName delegateType = delegateFactoryTypeName(metadata.assistedInjectType());
+      XTypeName delegateType =
+          delegateFactoryTypeName(assistedInjectionBinding, metadata.assistedInjectType());
       builder
           .addProperty(XPropertySpecs.of(delegateName, delegateType, PRIVATE, FINAL))
           .addFunction(
@@ -302,10 +335,11 @@ final class AssistedFactoryProcessingStep extends TypeCheckingProcessingStep<XTy
           // newer versions to break.
           .addFunction(
               staticCreateMethod(
-                  /* methodName= */"create",
+                  /* methodName= */ "create",
                   /* returnType= */ javaxProviderOf(accessibleFactoryTypeName(factory)),
                   generatedClassName,
                   metadata,
+                  assistedInjectionBinding,
                   delegateName,
                   delegateType))
           // Normally we would have called this just "create", but because of backwards
@@ -317,6 +351,7 @@ final class AssistedFactoryProcessingStep extends TypeCheckingProcessingStep<XTy
                   /* returnType= */ daggerProviderOf(accessibleFactoryTypeName(factory)),
                   generatedClassName,
                   metadata,
+                  assistedInjectionBinding,
                   delegateName,
                   delegateType));
       return ImmutableList.of(builder.build());
@@ -327,12 +362,13 @@ final class AssistedFactoryProcessingStep extends TypeCheckingProcessingStep<XTy
         XTypeName returnType,
         XClassName generatedClassName,
         AssistedFactoryMetadata metadata,
+        AssistedInjectionBinding assistedInjectionBinding,
         String delegateName,
         XTypeName delegateType) {
       return methodBuilder(methodName)
           .addModifiers(PUBLIC, STATIC)
           .addParameter(delegateName, delegateType)
-          .addTypeVariableNames(typeVariableNames(metadata.assistedInjectElement()))
+          .addTypeVariableNames(bindingTypeElementTypeVariableNames(assistedInjectionBinding))
           .returns(returnType)
           .addStatement(
               "return %T.%Lcreate(%L)",
@@ -351,10 +387,16 @@ final class AssistedFactoryProcessingStep extends TypeCheckingProcessingStep<XTy
       return factory.getType().asTypeName();
     }
 
-    // @Override
-    // public Foo createFoo(AssistedDep assistedDep) {
-    //   return delegateFactory.get(assistedDep);
-    // }
+    /**
+     * Generates the factory method implementation, e.g.:
+     *
+     * <pre><code>
+     * {@literal @}Override
+     * public Foo createFoo(AssistedDep assistedDep) {
+     *   return delegateFactory.get(assistedDep);
+     * }
+     * </code></pre>
+     */
     private XFunSpec createMethod(AssistedFactoryMetadata metadata, String delegateName) {
       XCodeBlock instance =
           XCodeBlock.of(
@@ -372,24 +414,165 @@ final class AssistedFactoryProcessingStep extends TypeCheckingProcessingStep<XTy
     }
 
     /** Returns the generated factory {@link XTypeName type} for an @AssistedInject constructor. */
-    private XTypeName delegateFactoryTypeName(XType assistedInjectType) {
-      AssistedInjectionBinding binding =
-          bindingFactory.assistedInjectionBinding(
-              getOnlyElement(assistedInjectedConstructors(assistedInjectType.getTypeElement())),
-              Optional.empty());
-
+    private XTypeName delegateFactoryTypeName(
+        AssistedInjectionBinding assistedInjectionBinding, XType assistedInjectType) {
       // The name of the generated factory for the assisted inject type,
       // e.g. an @AssistedInject Foo(...) {...} constructor will generate a Foo_Factory class.
-      XClassName generatedFactoryClassName = generatedClassNameForBinding(binding);
+      XClassName generatedFactoryClassName = generatedClassNameForBinding(assistedInjectionBinding);
 
       // Return the factory type resolved with the same type parameters as the assisted inject type.
-      return assistedInjectType.getTypeArguments().isEmpty()
+      return bindingTypeElementTypeVariableNames(assistedInjectionBinding).isEmpty()
+              || assistedInjectType.getTypeArguments().isEmpty()
           ? generatedFactoryClassName
           : generatedFactoryClassName.parametrizedBy(
-                assistedInjectType.getTypeArguments().stream()
-                    .map(XType::asTypeName)
-                    .collect(toImmutableList())
-                    .toArray(new XTypeName[0]));
+              assistedInjectType.getTypeArguments().stream()
+                  .map(XTypeArgument::asTypeName)
+                  .collect(toImmutableList())
+                  .toArray(new XTypeName[0]));
+    }
+  }
+
+  /**
+   * Generates a proxy interface of the {@link dagger.assisted.AssistedFactory}-annotated class to
+   * bypass visibility issues.
+   */
+  private final class AssistedFactoryProxyGenerator
+      extends SourceFileGenerator<AssistedFactoryBinding> {
+    private static final String CREATE_FACTORY_METHOD_NAME = "createFactory";
+
+    AssistedFactoryProxyGenerator() {
+      super(filer, processingEnv);
+    }
+
+    @Override
+    public XElement originatingElement(AssistedFactoryBinding binding) {
+      return binding.bindingElement().get();
+    }
+
+    /**
+     * Generates a proxy interface for the {@code @AssistedFactory}-annotated class to bypass
+     * visibility issues.
+     *
+     * <p>Example:
+     *
+     * <pre><code>
+     * public interface FooFactory_Proxy {
+     *   Foo create(String publicParam, Object packagePrivateParam);
+     *
+     *   public static Object createFactory(FooFactory_Proxy proxy) {
+     *     return new FooFactory() {
+     *       {@literal @}Override
+     *       public Foo create(String publicParam, PackagePrivateParam packagePrivateParam) {
+     *         return (Foo) proxy.create(publicParam, packagePrivateParam);
+     *       }
+     *     };
+     *   }
+     * }
+     * </code></pre>
+     */
+    @Override
+    public ImmutableList<XTypeSpec> topLevelTypes(AssistedFactoryBinding binding) {
+      AssistedFactoryMetadata metadata = binding.assistedFactoryMetadata();
+      return ImmutableList.of(
+          XTypeSpecs.functionalInterfaceBuilder(metadata.proxyClassName())
+              .addModifiers(PUBLIC)
+              .addFunction(abstractProxyMethod(metadata))
+              .addFunctions(createFactoryMethods(metadata))
+              .build());
+    }
+
+    /**
+     * Generates the abstract proxy method, e.g.:
+     *
+     * <pre>{@code
+     * public abstract Foo create(String publicParam, Object packagePrivateParam);
+     * }</pre>
+     */
+    private XFunSpec abstractProxyMethod(AssistedFactoryMetadata metadata) {
+      return methodBuilder(metadata.proxyMethodName())
+          .addModifiers(PUBLIC, ABSTRACT)
+          .returns(metadata.proxyReturnType())
+          .addParameters(metadata.proxyParameterSpecs(compilerOptions))
+          .build();
+    }
+
+    /**
+     * Generates the static factory creation method(s), e.g.:
+     *
+     * <pre>{@code
+     * public static <T> Object createFactory(FooFactory_Proxy proxy) {
+     *   return new FooFactory<T>() { ... };
+     * }
+     * }</pre>
+     *
+     */
+    private ImmutableList<XFunSpec> createFactoryMethods(AssistedFactoryMetadata metadata) {
+      // Copy the factory's type variables (with their bounds) onto the method rather than resolving
+      // them to concrete types. Some bounds (e.g. self-referencing or intersection bounds) have no
+      // accessible concrete instantiation.
+      ImmutableList<XTypeName> typeVariableNames = typeVariableNames(metadata.factory());
+
+      return ImmutableList.of(
+          methodBuilder(CREATE_FACTORY_METHOD_NAME)
+              .addModifiers(PUBLIC, STATIC)
+              .addTypeVariableNames(typeVariableNames)
+              .returns(XTypeName.ANY_OBJECT)
+              .addParameter(metadata.proxyInstanceName(), metadata.proxyClassName())
+              .addStatement("return %L", anonymousFactoryImpl(metadata))
+              .build());
+    }
+
+    /**
+     * Generates the anonymous factory implementation, e.g.:
+     *
+     * <pre><code>
+     * new FooFactory&lt;T&gt;() {
+     *   {@literal @}Override
+     *   public Foo&lt;T&gt; create(T publicParam, PackagePrivateParam packagePrivateParam) {
+     *     return (Foo&lt;T&gt;) proxy.create(publicParam, packagePrivateParam);
+     *   }
+     * }
+     * </code></pre>
+     */
+    private XTypeSpec anonymousFactoryImpl(AssistedFactoryMetadata metadata) {
+      XTypeName factoryTypeName = metadata.factoryType().asTypeName();
+      XTypeSpecs.Builder builder = XTypeSpecs.anonymousClassBuilder();
+      if (metadata.factory().isInterface()) {
+        builder.addSuperinterface(factoryTypeName);
+      } else {
+        builder.superclass(factoryTypeName);
+      }
+      return builder.addFunction(factoryMethodImpl(metadata)).build();
+    }
+
+    /**
+     * Generates the overridden factory method on the anonymous factory, e.g.:
+     *
+     * <pre><code>
+     * {@literal @}Override
+     * public Foo create(String publicParam, PackagePrivateParam packagePrivateParam) {
+     *   return (Foo) proxy.create(publicParam, packagePrivateParam);
+     * }
+     * </code></pre>
+     */
+    private XFunSpec factoryMethodImpl(AssistedFactoryMetadata metadata) {
+      XTypeName returnTypeName = metadata.factoryMethodType().getReturnType().asTypeName();
+      XCodeBlock args =
+          metadata.factoryMethod().getParameters().stream()
+              .map(param -> XCodeBlock.of("%N", param.getJvmName()))
+              .collect(toParametersCodeBlock());
+      return overriding(metadata.factoryMethod(), metadata.factoryType(), compilerOptions)
+          .addStatement(
+              "return %L",
+              returnTypeName.equals(metadata.proxyReturnType())
+                  ? XCodeBlock.of(
+                      "%N.%N(%L)", metadata.proxyInstanceName(), metadata.proxyMethodName(), args)
+                  : XCodeBlock.ofCast(
+                      returnTypeName,
+                      XCodeBlock.of(
+                          "%N.%N(%L)",
+                          metadata.proxyInstanceName(), metadata.proxyMethodName(), args)))
+          .build();
     }
   }
 }

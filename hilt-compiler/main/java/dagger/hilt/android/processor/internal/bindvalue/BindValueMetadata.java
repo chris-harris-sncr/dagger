@@ -19,18 +19,20 @@ package dagger.hilt.android.processor.internal.bindvalue;
 import static com.google.common.collect.Iterables.getOnlyElement;
 import static dagger.internal.codegen.extension.DaggerStreams.toImmutableList;
 import static dagger.internal.codegen.xprocessing.XElements.asField;
+import static dagger.internal.codegen.xprocessing.XElements.asTypeElement;
 
-import androidx.room.compiler.processing.XAnnotation;
-import androidx.room.compiler.processing.XElement;
-import androidx.room.compiler.processing.XElementKt;
-import androidx.room.compiler.processing.XFieldElement;
-import androidx.room.compiler.processing.XMethodElement;
-import androidx.room.compiler.processing.XTypeElement;
+import androidx.room3.compiler.processing.XAnnotation;
+import androidx.room3.compiler.processing.XElement;
+import androidx.room3.compiler.processing.XElementKt;
+import androidx.room3.compiler.processing.XFieldElement;
+import androidx.room3.compiler.processing.XMethodElement;
+import androidx.room3.compiler.processing.XTypeElement;
 import com.google.auto.value.AutoValue;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
 import com.squareup.javapoet.ClassName;
 import dagger.hilt.processor.internal.ClassNames;
+import dagger.hilt.processor.internal.LazyString;
 import dagger.hilt.processor.internal.ProcessorErrors;
 import dagger.hilt.processor.internal.Processors;
 import dagger.internal.codegen.xprocessing.XAnnotations;
@@ -68,18 +70,17 @@ abstract class BindValueMetadata {
    * @return a new BindValueMetadata instance.
    */
   static BindValueMetadata create(
-      XTypeElement testElement, Collection<XElement> bindValueElements) {
-
-    ImmutableSet.Builder<BindValueElement> elements = ImmutableSet.builder();
-    for (XElement element : bindValueElements) {
-      elements.add(BindValueElement.create(element));
-    }
-
-    return new AutoValue_BindValueMetadata(testElement, elements.build());
+      XTypeElement testElement, Collection<BindValueElement> bindValueElements) {
+    return new AutoValue_BindValueMetadata(testElement, ImmutableSet.copyOf(bindValueElements));
   }
 
   @AutoValue
   abstract static class BindValueElement {
+
+    abstract XTypeElement testElement();
+
+    abstract XTypeElement enclosingElement();
+
     abstract XFieldElement fieldElement();
 
     abstract ClassName annotationName();
@@ -100,13 +101,39 @@ abstract class BindValueMetadata {
               + " @BindElementsIntoSet, @BindValueIntoSet. Found: %s",
           bindValues.stream().map(m -> "@" + m.simpleName()).collect(toImmutableList()));
       ClassName annotationClassName = getOnlyElement(bindValues);
+      ProcessorErrors.checkState(
+          XElementKt.isTypeElement(element.getEnclosingElement()),
+          element.getEnclosingElement(),
+          "@%s can only be used within a class. Found: %s",
+          annotationClassName.simpleName(),
+          LazyString.of(() -> XElements.toStableString(element.getEnclosingElement())));
+      XTypeElement enclosingElement = asTypeElement(element.getEnclosingElement());
+
+      XTypeElement testElement =
+          enclosingElement.isCompanionObject()
+              ? enclosingElement.getEnclosingTypeElement()
+              : enclosingElement;
+      // Restrict BindValue to the direct test class (e.g. not allowed in a base test class) because
+      // otherwise generated BindValue modules from the base class will not associate with the
+      // correct test class. This would make the modules apply globally which would be a weird
+      // difference since just moving a declaration to the parent would change whether the module is
+      // limited to the test that declares it to global.
+      ProcessorErrors.checkState(
+          testElement.isClass()
+              && (testElement.hasAnnotation(ClassNames.HILT_ANDROID_TEST)
+              ),
+          testElement,
+          "@%s can only be used within a class annotated with "
+              + "@HiltAndroidTest. Found: %s",
+          annotationClassName.simpleName(),
+          LazyString.of(() -> XElements.toStableString(testElement)));
 
       ProcessorErrors.checkState(
           XElementKt.isField(element),
           element,
           "@%s can only be used with fields. Found: %s",
           annotationClassName.simpleName(),
-          XElements.toStableString(element));
+          LazyString.of(() -> XElements.toStableString(element)));
 
       XFieldElement field = asField(element);
       Optional<XMethodElement> propertyGetter = Optional.ofNullable(field.getGetter());
@@ -116,14 +143,14 @@ abstract class BindValueMetadata {
             field,
             "@%s field getter cannot be private. Found: %s",
             annotationClassName.simpleName(),
-            XElements.toStableString(field));
+            LazyString.of(() -> XElements.toStableString(field)));
       } else {
         ProcessorErrors.checkState(
             !XElements.isPrivate(field),
             field,
             "@%s fields cannot be private. Found: %s",
             annotationClassName.simpleName(),
-            XElements.toStableString(field));
+            LazyString.of(() -> XElements.toStableString(field)));
       }
 
       ProcessorErrors.checkState(
@@ -131,7 +158,7 @@ abstract class BindValueMetadata {
           field,
           "@%s fields cannot be used with @Inject annotation. Found %s",
           annotationClassName.simpleName(),
-          XElements.toStableString(field));
+          LazyString.of(() -> XElements.toStableString(field)));
 
       ImmutableList<XAnnotation> qualifiers = Processors.getQualifierAnnotations(field);
       ProcessorErrors.checkState(
@@ -139,7 +166,12 @@ abstract class BindValueMetadata {
           field,
           "@%s fields cannot have more than one qualifier. Found %s",
           annotationClassName.simpleName(),
-          qualifiers.stream().map(XAnnotations::toStableString).collect(toImmutableList()));
+          LazyString.of(
+              () ->
+                  qualifiers.stream()
+                      .map(XAnnotations::toStableString)
+                      .collect(toImmutableList())
+                      .toString()));
 
       ImmutableList<XAnnotation> mapKeys = Processors.getMapKeyAnnotations(field);
       Optional<XAnnotation> optionalMapKeys;
@@ -148,7 +180,12 @@ abstract class BindValueMetadata {
             mapKeys.size() == 1,
             field,
             "@BindValueIntoMap fields must have exactly one @MapKey. Found %s",
-            mapKeys.stream().map(XAnnotations::toStableString).collect(toImmutableList()));
+            LazyString.of(
+                () ->
+                    mapKeys.stream()
+                        .map(XAnnotations::toStableString)
+                        .collect(toImmutableList())
+                        .toString()));
         optionalMapKeys = Optional.of(mapKeys.get(0));
       } else {
         ProcessorErrors.checkState(
@@ -165,9 +202,16 @@ abstract class BindValueMetadata {
           field,
           "@%s fields cannot be scoped. Found %s",
           annotationClassName.simpleName(),
-          scopes.stream().map(XAnnotations::toStableString).collect(toImmutableList()));
+          LazyString.of(
+              () ->
+                  scopes.stream()
+                      .map(XAnnotations::toStableString)
+                      .collect(toImmutableList())
+                      .toString()));
 
       return new AutoValue_BindValueMetadata_BindValueElement(
+          testElement,
+          enclosingElement,
           field,
           annotationClassName,
           qualifiers.isEmpty()

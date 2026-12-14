@@ -16,7 +16,7 @@
 
 package dagger.internal.codegen.processingstep;
 
-import androidx.room.compiler.processing.XProcessingStep;
+import androidx.room3.compiler.processing.XProcessingStep;
 import com.google.common.collect.ImmutableList;
 import dagger.Binds;
 import dagger.Module;
@@ -32,7 +32,6 @@ public interface ProcessingStepsModule {
   static ImmutableList<XProcessingStep> processingSteps(
       MapKeyProcessingStep mapKeyProcessingStep,
       InjectProcessingStep injectProcessingStep,
-      AssistedInjectProcessingStep assistedInjectProcessingStep,
       AssistedFactoryProcessingStep assistedFactoryProcessingStep,
       AssistedProcessingStep assistedProcessingStep,
       MonitoringModuleProcessingStep monitoringModuleProcessingStep,
@@ -47,7 +46,6 @@ public interface ProcessingStepsModule {
     return ImmutableList.of(
         mapKeyProcessingStep,
         injectProcessingStep,
-        assistedInjectProcessingStep,
         assistedFactoryProcessingStep,
         assistedProcessingStep,
         monitoringModuleProcessingStep,

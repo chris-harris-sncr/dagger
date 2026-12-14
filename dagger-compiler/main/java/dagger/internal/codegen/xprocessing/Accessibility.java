@@ -16,9 +16,11 @@
 
 package dagger.internal.codegen.xprocessing;
 
-import static androidx.room.compiler.processing.XElementKt.isField;
-import static androidx.room.compiler.processing.XElementKt.isTypeElement;
-import static androidx.room.compiler.processing.XTypeKt.isArray;
+import static androidx.room3.compiler.processing.XElementKt.isField;
+import static androidx.room3.compiler.processing.XElementKt.isTypeElement;
+import static androidx.room3.compiler.processing.XTypeKt.isArray;
+import static androidx.room3.compiler.processing.compat.XConverters.getProcessingEnv;
+import static dagger.internal.codegen.xprocessing.NullableTypeNames.asNullableTypeName;
 import static dagger.internal.codegen.xprocessing.XElements.asTypeElement;
 import static dagger.internal.codegen.xprocessing.XElements.isExecutable;
 import static dagger.internal.codegen.xprocessing.XElements.isPackage;
@@ -32,14 +34,17 @@ import static dagger.internal.codegen.xprocessing.XTypes.isNoType;
 import static dagger.internal.codegen.xprocessing.XTypes.isNullType;
 import static dagger.internal.codegen.xprocessing.XTypes.isPrimitive;
 import static dagger.internal.codegen.xprocessing.XTypes.isTypeVariable;
-import static dagger.internal.codegen.xprocessing.XTypes.isWildcard;
 
-import androidx.room.compiler.codegen.XClassName;
-import androidx.room.compiler.codegen.XTypeName;
-import androidx.room.compiler.processing.XElement;
-import androidx.room.compiler.processing.XMemberContainer;
-import androidx.room.compiler.processing.XProcessingEnv;
-import androidx.room.compiler.processing.XType;
+import androidx.room3.compiler.codegen.XClassName;
+import androidx.room3.compiler.codegen.XTypeName;
+import androidx.room3.compiler.processing.XConstructorElement;
+import androidx.room3.compiler.processing.XElement;
+import androidx.room3.compiler.processing.XExecutableElement;
+import androidx.room3.compiler.processing.XMemberContainer;
+import androidx.room3.compiler.processing.XProcessingEnv;
+import androidx.room3.compiler.processing.XType;
+import androidx.room3.compiler.processing.XTypeArgument;
+import androidx.room3.compiler.processing.XTypeElement;
 import dagger.internal.codegen.compileroption.CompilerOptions;
 import java.util.Optional;
 
@@ -55,21 +60,60 @@ import java.util.Optional;
  */
 public final class Accessibility {
   /**
+   * Returns a publicly accessible {@link XExpressionType} for the given {@code type}.
+   *
+   * <p>When generating Kotlin, returns {@code type} if it is accessible from a public API, or
+   * {@link Object} otherwise.
+   */
+  public static XExpressionType publicApiType(XType type) {
+    // TODO: b/432473752 - Return the raw type (e.g. `Foo` / `Foo<*>`) instead of `Object` when
+    // the raw type is publicly accessible.
+    return isTypeAccessibleFromPublicApi(type)
+        ? XExpressionType.create(type)
+        : XExpressionType.create(
+            getProcessingEnv(type).requireType(XTypeName.ANY_OBJECT).makeNullable());
+  }
+
+  /**
+   * Returns a publicly accessible {@link XTypeName} for the given {@code type}, falling back to
+   * nullable {@code Any?} when {@code type} is not publicly accessible in Kotlin codegen.
+   */
+  public static XTypeName publicApiTypeName(XType type) {
+    return publicApiType(type).asTypeName();
+  }
+
+  /**
+   * Returns a publicly accessible {@link XTypeName} for the given {@code type} and {@code
+   * nullability}, falling back to nullable {@code Any?} when {@code type} is not publicly
+   * accessible in Kotlin codegen.
+   */
+  public static XTypeName publicApiTypeName(
+      XType type, Nullability nullability, CompilerOptions compilerOptions) {
+    return asNullableTypeName(publicApiTypeName(type), nullability, compilerOptions);
+  }
+
+  /**
    * Returns {@code true} if the given type can be referenced from the public API of a method.
    *
    * <p>When generating Java, this method always returns {@code true}, since any type can be
    * referenced from the public API of a method that has access to it.
    *
-   * <p>When generating Kotlin, this method only returns {@code true} for public types.
+   * <p>When generating Kotlin, this method only returns {@code true} for public non-parameterized
+   * types.
    */
-  public static boolean isTypeAccessibleFromPublicApi(XType type, CompilerOptions compilerOptions) {
+  public static boolean isTypeAccessibleFromPublicApi(XType type) {
     // In Java, any type can be referenced from the public API of a method.
     return true;
   }
 
   /** Returns true if the given type can be referenced from any package. */
   public static boolean isTypePubliclyAccessible(XType type, CompilerOptions compilerOptions) {
-    return isTypePubliclyAccessible(type);
+    return isTypeAccessibleFrom(type, Optional.empty(), compilerOptions);
+  }
+
+  /** Returns true if the given type can be referenced from any package. */
+  public static boolean isTypePubliclyAccessible(XTypeArgument typeArgument) {
+    return isTypeAccessibleFrom(typeArgument, Optional.empty());
   }
 
   /** Returns true if the given type can be referenced from any package. */
@@ -77,9 +121,31 @@ public final class Accessibility {
     return isTypeAccessibleFrom(type, Optional.empty());
   }
 
+  /** Returns true if the given type argument can be referenced from code in the given package. */
+  public static boolean isTypeAccessibleFrom(XTypeArgument typeArgument, String packageName) {
+    return isTypeAccessibleFrom(typeArgument, Optional.of(packageName));
+  }
+
+  /** Returns true if the given type can be referenced from code in the given package. */
+  public static boolean isTypeAccessibleFrom(
+      XType type, String packageName, CompilerOptions compilerOptions) {
+    return isTypeAccessibleFrom(type, Optional.of(packageName), compilerOptions);
+  }
+
   /** Returns true if the given type can be referenced from code in the given package. */
   public static boolean isTypeAccessibleFrom(XType type, String packageName) {
     return isTypeAccessibleFrom(type, Optional.of(packageName));
+  }
+
+  private static boolean isTypeAccessibleFrom(
+      XType type, Optional<String> packageName, CompilerOptions compilerOptions) {
+    return isTypeAccessibleFrom(type, packageName);
+  }
+
+  private static boolean isTypeAccessibleFrom(
+      XTypeArgument typeArgument, Optional<String> packageName) {
+    // The accessibility of a type argument is the same as the accessibility of the type itself.
+    return isTypeAccessibleFrom(typeArgument.getType(), packageName);
   }
 
   private static boolean isTypeAccessibleFrom(XType type, Optional<String> packageName) {
@@ -97,8 +163,6 @@ public final class Accessibility {
       }
       return type.getTypeArguments().stream()
           .allMatch(typeArgument -> isTypeAccessibleFrom(typeArgument, packageName));
-    } else if (isWildcard(type)) {
-      return type.extendsBound() == null || isTypeAccessibleFrom(type.extendsBound(), packageName);
     }
     throw new AssertionError(String.format("%s should not be checked for accessibility", type));
   }
@@ -145,6 +209,16 @@ public final class Accessibility {
         && container.getClassName().packageName().contentEquals(packageName.get());
   }
 
+  /**
+   * Returns true if the given method or constructor on an accessible supertype can be overridden or
+   * invoked from a subtype in {@code packageName}, or in any package if {@code packageName} is
+   * empty.
+   */
+  public static boolean isExecutableAccessibleFromSubtype(
+      XExecutableElement executable, Optional<String> packageName) {
+    return executable.isProtected() || accessibleModifiers(executable, packageName);
+  }
+
   /** Returns true if the raw type of {@code type} is accessible from the given package. */
   public static boolean isRawTypeAccessible(XType type, String requestingPackage) {
     return isDeclared(type)
@@ -160,23 +234,53 @@ public final class Accessibility {
   }
 
   /**
-   * Returns an accessible type in {@code requestingClass}'s package based on {@code type}:
+   * Returns an accessible {@link XExpressionType} in {@code requestingPackage} based on {@code
+   * type}:
    *
    * <ul>
-   *   <li>If {@code type} is accessible from the package, returns it.
-   *   <li>If not, but {@code type}'s raw type is accessible from the package, returns the raw type.
-   *   <li>Otherwise returns {@link Object}.
+   *   <li>When generating Kotlin, returns {@link #publicApiType(XType)} (which is publicly
+   *       accessible from any package and matches Kotlin factory and members injector signatures).
+   *   <li>When generating Java, returns {@code type} if it is accessible from the package, its raw
+   *       type if the raw type is accessible from the package, or {@link Object} otherwise.
    * </ul>
+   */
+  public static XExpressionType accessibleExpressionType(XType type, String requestingPackage) {
+    if (isTypeAccessibleFrom(type, requestingPackage)) {
+      return XExpressionType.create(type);
+    } else if (isDeclared(type) && isRawTypeAccessible(type, requestingPackage)) {
+      return XExpressionType.createRawType(type);
+    } else {
+      return XExpressionType.create(getProcessingEnv(type).requireType(XTypeName.ANY_OBJECT));
+    }
+  }
+
+  /**
+   * Returns an accessible type name in {@code requestingClass}'s package based on {@code type}.
+   *
+   * @see #accessibleExpressionType(XType, String)
    */
   public static XTypeName accessibleTypeName(
       XType type, XClassName requestingClass, XProcessingEnv processingEnv) {
-    if (isTypeAccessibleFrom(type, requestingClass.getPackageName())) {
-      return type.asTypeName();
-    } else if (isDeclared(type) && isRawTypeAccessible(type, requestingClass.getPackageName())) {
-      return type.getRawType().asTypeName();
-    } else {
-      return XTypeName.ANY_OBJECT;
-    }
+    return accessibleExpressionType(type, requestingClass.getPackageName()).asTypeName();
+  }
+
+  /**
+   * Returns {@code true} if {@code typeElement} has a no-arg constructor that is not private and
+   * is not an uncallable Kotlin {@code protected} constructor.
+   */
+  public static boolean hasVisibleDefaultConstructor(XTypeElement typeElement) {
+    return visibleDefaultConstructor(typeElement).isPresent();
+  }
+
+  /**
+   * Returns the no-arg constructor of {@code typeElement} if it is not private and is not an
+   * uncallable Kotlin {@code protected} constructor.
+   */
+  public static Optional<XConstructorElement> visibleDefaultConstructor(XTypeElement typeElement) {
+    return typeElement.getConstructors().stream()
+        .filter(constructor -> constructor.getParameters().isEmpty())
+        .filter(constructor -> !isPrivate(constructor))
+        .findAny();
   }
 
   private Accessibility() {}

@@ -16,21 +16,22 @@
 
 package dagger.internal.codegen.xprocessing;
 
-import static androidx.room.compiler.codegen.compat.XConverters.toJavaPoet;
-import static androidx.room.compiler.codegen.compat.XConverters.toKotlinPoet;
+import static androidx.room3.compiler.codegen.compat.XConverters.toJavaPoet;
+import static androidx.room3.compiler.codegen.compat.XConverters.toKotlinPoet;
 import static com.google.common.collect.Streams.stream;
 import static com.squareup.javapoet.MethodSpec.methodBuilder;
 import static com.squareup.javapoet.TypeSpec.anonymousClassBuilder;
 import static dagger.internal.codegen.xprocessing.XTypeNames.daggerProviderOf;
 import static javax.lang.model.element.Modifier.PUBLIC;
 
-import androidx.room.compiler.codegen.XClassName;
-import androidx.room.compiler.codegen.XCodeBlock;
-import androidx.room.compiler.codegen.XParameterSpec;
-import androidx.room.compiler.codegen.XTypeName;
-import androidx.room.compiler.codegen.compat.XConverters;
-import androidx.room.compiler.processing.XType;
-import androidx.room.compiler.processing.XTypeElement;
+import androidx.room3.compiler.codegen.XClassName;
+import androidx.room3.compiler.codegen.XCodeBlock;
+import androidx.room3.compiler.codegen.XParameterSpec;
+import androidx.room3.compiler.codegen.XTypeName;
+import androidx.room3.compiler.codegen.compat.XConverters;
+import androidx.room3.compiler.processing.XType;
+import androidx.room3.compiler.processing.XTypeArgument;
+import androidx.room3.compiler.processing.XTypeElement;
 import com.google.errorprone.annotations.CanIgnoreReturnValue;
 import com.squareup.javapoet.CodeBlock;
 import java.util.stream.Collector;
@@ -121,8 +122,12 @@ public final class XCodeBlocks {
     return XCodeBlock.ofCast(castTo, expression);
   }
 
-  public static XCodeBlock type(XType type) {
+  public static XCodeBlock typeName(XType type) {
     return XCodeBlock.of("%T", type.asTypeName());
+  }
+
+  public static XCodeBlock typeName(XTypeArgument typeArgument) {
+    return XCodeBlock.of("%T", typeArgument.asTypeName());
   }
 
   public static XCodeBlock staticReferenceOf(XTypeElement typeElement) {
@@ -178,8 +183,63 @@ public final class XCodeBlocks {
 
   public static XCodeBlock ofJavaClassLiteral(XTypeName typeName) {
     XCodeBlock.Builder builder = XCodeBlock.builder();
-    toJavaPoet(builder).add("$T.class", toJavaPoet(typeName));
+    toJavaPoet(builder).add("$T.class", toJavaPoet(typeName).withoutAnnotations());
     toKotlinPoet(builder).add("%T::class.java", toKotlinPoet(typeName));
+    return builder.build();
+  }
+
+  /** Returns a language-specific code block for a newly created array. */
+  public static XCodeBlock ofNewArray(XTypeName componentTypeName, XCodeBlock values) {
+    XCodeBlock.Builder builder = XCodeBlock.builder();
+    toJavaPoet(builder).add("new $T[] {$L}", toJavaPoet(componentTypeName), toJavaPoet(values));
+    toKotlinPoet(builder)
+        .add("%L(%L)", kotlinArrayFactory(componentTypeName), toKotlinPoet(values));
+    return builder.build();
+  }
+
+  private static String kotlinArrayFactory(XTypeName componentTypeName) {
+    if (componentTypeName.equals(XTypeName.PRIMITIVE_BOOLEAN)) {
+      return "booleanArrayOf";
+    } else if (componentTypeName.equals(XTypeName.PRIMITIVE_BYTE)) {
+      return "byteArrayOf";
+    } else if (componentTypeName.equals(XTypeName.PRIMITIVE_CHAR)) {
+      return "charArrayOf";
+    } else if (componentTypeName.equals(XTypeName.PRIMITIVE_DOUBLE)) {
+      return "doubleArrayOf";
+    } else if (componentTypeName.equals(XTypeName.PRIMITIVE_FLOAT)) {
+      return "floatArrayOf";
+    } else if (componentTypeName.equals(XTypeName.PRIMITIVE_INT)) {
+      return "intArrayOf";
+    } else if (componentTypeName.equals(XTypeName.PRIMITIVE_LONG)) {
+      return "longArrayOf";
+    } else if (componentTypeName.equals(XTypeName.PRIMITIVE_SHORT)) {
+      return "shortArrayOf";
+    } else {
+      return "arrayOf";
+    }
+  }
+
+  /** Returns a language-specific code block for a byte constant. */
+  public static XCodeBlock ofByte(byte byteValue) {
+    XCodeBlock.Builder builder = XCodeBlock.builder();
+    toJavaPoet(builder).add("(byte) $L", byteValue);
+    toKotlinPoet(builder).add(byteValue < 0 ? "(%L).toByte()" : "%L.toByte()", byteValue);
+    return builder.build();
+  }
+
+  /** Returns a language-specific code block for a double constant. */
+  public static XCodeBlock ofDouble(double doubleValue) {
+    XCodeBlock.Builder builder = XCodeBlock.builder();
+    toJavaPoet(builder).add("$LD", doubleValue);
+    toKotlinPoet(builder).add("%L", doubleValue);
+    return builder.build();
+  }
+
+  /** Returns a language-specific code block for a short constant. */
+  public static XCodeBlock ofShort(short shortValue) {
+    XCodeBlock.Builder builder = XCodeBlock.builder();
+    toJavaPoet(builder).add("(short) $L", shortValue);
+    toKotlinPoet(builder).add(shortValue < 0 ? "(%L).toShort()" : "%L.toShort()", shortValue);
     return builder.build();
   }
 

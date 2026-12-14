@@ -26,17 +26,18 @@ import static dagger.internal.codegen.binding.MapKeys.getMapKey;
 import static dagger.internal.codegen.extension.DaggerStreams.toImmutableList;
 import static dagger.internal.codegen.xprocessing.XTypeNames.isFutureType;
 import static dagger.internal.codegen.xprocessing.XTypes.isDeclared;
+import static dagger.internal.codegen.xprocessing.XTypes.requireInvariantType;
 import static dagger.internal.codegen.xprocessing.XTypes.unwrapType;
 
-import androidx.room.compiler.codegen.XClassName;
-import androidx.room.compiler.codegen.XTypeName;
-import androidx.room.compiler.processing.XAnnotation;
-import androidx.room.compiler.processing.XMethodElement;
-import androidx.room.compiler.processing.XMethodType;
-import androidx.room.compiler.processing.XProcessingEnv;
-import androidx.room.compiler.processing.XType;
-import androidx.room.compiler.processing.XTypeElement;
-import dagger.Binds;
+import androidx.room3.compiler.codegen.XClassName;
+import androidx.room3.compiler.codegen.XTypeName;
+import androidx.room3.compiler.processing.XAnnotation;
+import androidx.room3.compiler.processing.XMethodElement;
+import androidx.room3.compiler.processing.XMethodType;
+import androidx.room3.compiler.processing.XProcessingEnv;
+import androidx.room3.compiler.processing.XType;
+import androidx.room3.compiler.processing.XTypeArgument;
+import androidx.room3.compiler.processing.XTypeElement;
 import dagger.BindsOptionalOf;
 import dagger.internal.codegen.base.ContributionType;
 import dagger.internal.codegen.base.FrameworkTypes;
@@ -73,14 +74,33 @@ public final class KeyFactory {
     this.injectionAnnotations = injectionAnnotations;
   }
 
-  private XType setOf(XType elementType) {
+  private XType setOf(XType type) {
+    return setOf(processingEnv.createTypeArgument(type));
+  }
+
+  private XType setOf(XTypeArgument typeArgument) {
     return processingEnv.getDeclaredType(
-        processingEnv.requireTypeElement(XTypeName.SET), elementType.boxed());
+        processingEnv.requireTypeElement(XTypeName.SET),
+        processingEnv.createTypeArgument(
+            typeArgument.getType().boxed(),
+            typeArgument.getVariance()));
   }
 
   private XType mapOf(XType keyType, XType valueType) {
+    return mapOf(
+        processingEnv.createTypeArgument(keyType),
+        processingEnv.createTypeArgument(valueType));
+  }
+
+  private XType mapOf(XTypeArgument keyTypeArgument, XTypeArgument valueTypeArgument) {
     return processingEnv.getDeclaredType(
-        processingEnv.requireTypeElement(XTypeName.MAP), keyType.boxed(), valueType.boxed());
+        processingEnv.requireTypeElement(XTypeName.MAP),
+        processingEnv.createTypeArgument(
+            keyTypeArgument.getType().boxed(),
+            keyTypeArgument.getVariance()),
+        processingEnv.createTypeArgument(
+            valueTypeArgument.getType().boxed(),
+            valueTypeArgument.getVariance()));
   }
 
   /**
@@ -99,11 +119,24 @@ public final class KeyFactory {
 
   /** Returns {@code Map<KeyType, FrameworkType<ValueType>>}. */
   private XType mapOfFrameworkType(XType keyType, XClassName frameworkClassName, XType valueType) {
+    return mapOfFrameworkType(
+        processingEnv.createTypeArgument(keyType),
+        frameworkClassName,
+        processingEnv.createTypeArgument(valueType));
+  }
+
+  /** Returns {@code Map<KeyType, FrameworkType<ValueType>>}. */
+  private XType mapOfFrameworkType(
+      XTypeArgument keyTypeArgument,
+      XClassName frameworkClassName,
+      XTypeArgument valueTypeArgument) {
     checkArgument(FrameworkTypes.MAP_VALUE_FRAMEWORK_TYPES.contains(frameworkClassName));
     return mapOf(
-        keyType,
-        processingEnv.getDeclaredType(
-            processingEnv.requireTypeElement(frameworkClassName), valueType.boxed()));
+        keyTypeArgument,
+        processingEnv.createTypeArgument(
+            processingEnv.getDeclaredType(
+                processingEnv.requireTypeElement(frameworkClassName),
+                valueTypeArgument.getType().boxed())));
   }
 
   Key forComponentMethod(XMethodElement componentMethod) {
@@ -113,7 +146,9 @@ public final class KeyFactory {
   Key forProductionComponentMethod(XMethodElement componentMethod) {
     XType returnType = componentMethod.getReturnType();
     XType keyType =
-        isFutureType(returnType) ? getOnlyElement(returnType.getTypeArguments()) : returnType;
+        isFutureType(returnType)
+            ? requireInvariantType(getOnlyElement(returnType.getTypeArguments()))
+            : returnType;
     return forMethod(componentMethod, keyType);
   }
 
@@ -138,9 +173,8 @@ public final class KeyFactory {
     return forBindingMethod(method, contributingModule, Optional.of(XTypeNames.PRODUCER));
   }
 
-  /** Returns the key bound by a {@link Binds} method. */
-  Key forBindsMethod(XMethodElement method, XTypeElement contributingModule) {
-    checkArgument(method.hasAnnotation(XTypeNames.BINDS));
+  Key forDelegateDeclaration(XMethodElement method, XTypeElement contributingModule) {
+    checkArgument(DelegateBinding.hasDelegateAnnotation(method));
     return forBindingMethod(method, contributingModule, Optional.empty());
   }
 
@@ -159,12 +193,12 @@ public final class KeyFactory {
     XType returnType = methodType.getReturnType();
     if (frameworkClassName.isPresent() && frameworkClassName.get().equals(XTypeNames.PRODUCER)) {
       if (isFutureType(returnType)) {
-        returnType = getOnlyElement(returnType.getTypeArguments());
+        returnType = requireInvariantType(getOnlyElement(returnType.getTypeArguments()));
       } else if (contributionType.equals(ContributionType.SET_VALUES)
           && SetType.isSet(returnType)) {
         SetType setType = SetType.from(returnType);
-        if (isFutureType(setType.elementType())) {
-          returnType = setOf(unwrapType(setType.elementType()));
+        if (isFutureType(requireInvariantType(setType.elementType()))) {
+          returnType = setOf(requireInvariantType(unwrapType(setType.elementType())));
         }
       }
     }
@@ -327,8 +361,9 @@ public final class KeyFactory {
           // associated element.
           return key;
         }
-        XType wrappedValueType =
-            processingEnv.getDeclaredType(frameworkTypeElement, mapType.valueType());
+        XTypeArgument wrappedValueType =
+            processingEnv.createTypeArgument(
+                processingEnv.getDeclaredType(frameworkTypeElement, mapType.valueType()));
         return key.withType(DaggerType.from(mapOf(mapType.keyType(), wrappedValueType)));
       }
     }
@@ -345,7 +380,8 @@ public final class KeyFactory {
       return Optional.empty();
     }
 
-    XType optionalValueType = OptionalType.from(key).valueType();
-    return Optional.of(key.withType(DaggerType.from(extractKeyType(optionalValueType))));
+    XTypeArgument optionalValueType = OptionalType.from(key).valueType();
+    XType keyType = extractKeyType(optionalValueType);
+    return Optional.of(key.withType(DaggerType.from(keyType)));
   }
 }

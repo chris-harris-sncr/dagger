@@ -20,9 +20,9 @@ import static dagger.internal.codegen.xprocessing.XTypeNames.isTypeOf;
 import static dagger.internal.codegen.xprocessing.XTypeNames.providerTypeNames;
 import static dagger.internal.codegen.xprocessing.XTypes.isTypeOf;
 
-import androidx.room.compiler.codegen.XClassName;
-import androidx.room.compiler.codegen.XTypeName;
-import androidx.room.compiler.processing.XType;
+import androidx.room3.compiler.codegen.XClassName;
+import androidx.room3.compiler.codegen.XTypeName;
+import androidx.room3.compiler.processing.XType;
 import com.google.common.collect.ImmutableSet;
 import dagger.internal.codegen.xprocessing.XTypeNames;
 
@@ -52,6 +52,8 @@ public final class FrameworkTypes {
 
   public static final ImmutableSet<XClassName> MAP_VALUE_FRAMEWORK_TYPES =
       ImmutableSet.<XClassName>builder()
+          .add(XTypeNames.PROVIDER_OF_LAZY)
+          .add(XTypeNames.LAZY)
           .addAll(providerTypeNames())
           .add(XTypeNames.PRODUCED)
           .add(XTypeNames.PRODUCER)

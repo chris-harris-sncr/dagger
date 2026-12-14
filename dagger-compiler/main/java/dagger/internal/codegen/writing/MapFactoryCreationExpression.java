@@ -25,12 +25,12 @@ import static dagger.internal.codegen.xprocessing.XCodeBlocks.parameterNames;
 import static dagger.internal.codegen.xprocessing.XFunSpecs.methodBuilder;
 import static javax.lang.model.element.Modifier.PRIVATE;
 
-import androidx.room.compiler.codegen.XClassName;
-import androidx.room.compiler.codegen.XCodeBlock;
-import androidx.room.compiler.codegen.XFunSpec;
-import androidx.room.compiler.codegen.XParameterSpec;
-import androidx.room.compiler.codegen.XTypeName;
-import androidx.room.compiler.processing.XProcessingEnv;
+import androidx.room3.compiler.codegen.XClassName;
+import androidx.room3.compiler.codegen.XCodeBlock;
+import androidx.room3.compiler.codegen.XFunSpec;
+import androidx.room3.compiler.codegen.XParameterSpec;
+import androidx.room3.compiler.codegen.XTypeName;
+import androidx.room3.compiler.processing.XProcessingEnv;
 import com.google.common.collect.ImmutableSet;
 import dagger.assisted.Assisted;
 import dagger.assisted.AssistedFactory;
@@ -79,6 +79,9 @@ final class MapFactoryCreationExpression extends MultibindingFactoryCreationExpr
 
   @Override
   public XCodeBlock creationExpression() {
+    // TODO(b/467104887): Revisit how DependencyRequests are generated for Map<K, Lazy<V>> and
+    // Provider<Map<K, Lazy<V>>> to ensure consistent handling of Provider wrapping. See bug for
+    // more details on the observed differences between direct and Provider-based map injections.
     return XCodeBlock.of(
         "%N(%L)", methodName(), parameterNames(shardImplementation.constructorParameters()));
   }
@@ -100,9 +103,7 @@ final class MapFactoryCreationExpression extends MultibindingFactoryCreationExpr
       for (DependencyRequest dependency : binding.dependencies()) {
         builderMethodCalls.addStatement(
             "%N.put(%L, %L)",
-            builderName,
-            keyExpression(dependency),
-            valueExpression(dependency));
+            builderName, keyExpression(dependency), multibindingDependencyExpression(dependency));
       }
 
       XFunSpec methodSpec =
@@ -167,7 +168,7 @@ final class MapFactoryCreationExpression extends MultibindingFactoryCreationExpr
   }
 
   private XTypeName valueTypeName() {
-    return MapType.from(binding.key()).unwrappedFrameworkValueType().asTypeName();
+    return MapType.from(binding.key()).unwrappedFrameworkValueTypeName();
   }
 
   private XCodeBlock keyExpression(DependencyRequest dependency) {
@@ -175,11 +176,6 @@ final class MapFactoryCreationExpression extends MultibindingFactoryCreationExpr
     return useLazyClassKey
         ? getLazyClassMapKeyExpression(graph.contributionBinding(dependency.key()))
         : getMapKeyExpression(contributionBinding, componentImplementation.name(), processingEnv);
-  }
-
-  private XCodeBlock valueExpression(DependencyRequest dependency) {
-    XCodeBlock valueExpression = multibindingDependencyExpression(dependency);
-    return valueExpression;
   }
 
   private static XClassName lazyMapFactoryClassName(MultiboundMapBinding binding) {

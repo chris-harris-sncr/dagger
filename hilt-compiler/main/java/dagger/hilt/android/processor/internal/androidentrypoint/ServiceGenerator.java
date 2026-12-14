@@ -17,10 +17,10 @@
 package dagger.hilt.android.processor.internal.androidentrypoint;
 
 
-import androidx.room.compiler.processing.JavaPoetExtKt;
-import androidx.room.compiler.processing.XFiler;
-import androidx.room.compiler.processing.XProcessingEnv;
-import androidx.room.compiler.processing.XTypeParameterElement;
+import androidx.room3.compiler.processing.JavaPoetExtKt;
+import androidx.room3.compiler.processing.XFiler;
+import androidx.room3.compiler.processing.XProcessingEnv;
+import androidx.room3.compiler.processing.XTypeParameterElement;
 import com.squareup.javapoet.ClassName;
 import com.squareup.javapoet.JavaFile;
 import com.squareup.javapoet.MethodSpec;
@@ -42,10 +42,16 @@ public final class ServiceGenerator {
     generatedClassName = metadata.generatedClassName();
   }
 
-  // @Generated("ServiceGenerator")
-  // abstract class Hilt_$CLASS extends $BASE {
-  //   ...
-  // }
+  /**
+   * Generates the Hilt base {@code Service} class.
+   *
+   * <pre>{@code
+   * @Generated("ServiceGenerator")
+   * abstract class Hilt_$CLASS extends $BASE {
+   *   ...
+   * }
+   * }</pre>
+   */
   public void generate() throws IOException {
     TypeSpec.Builder builder =
         TypeSpec.classBuilder(generatedClassName.simpleName())
@@ -74,12 +80,18 @@ public final class ServiceGenerator {
             XFiler.Mode.Isolating);
   }
 
-  // @CallSuper
-  // @Override
-  // protected void onCreate() {
-  //   inject();
-  //   super.onCreate();
-  // }
+  /**
+   * Returns the {@code onCreate} override that performs injection.
+   *
+   * <pre>{@code
+   * @CallSuper
+   * @Override
+   * protected void onCreate() {
+   *   inject();
+   *   super.onCreate();
+   * }
+   * }</pre>
+   */
   private MethodSpec onCreateMethod() throws IOException {
     return MethodSpec.methodBuilder("onCreate")
         .addAnnotation(AndroidClassNames.CALL_SUPER)

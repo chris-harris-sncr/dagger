@@ -16,12 +16,13 @@
 
 package dagger.internal.codegen.validation;
 
-import static androidx.room.compiler.processing.XElementKt.isField;
-import static androidx.room.compiler.processing.XElementKt.isTypeElement;
+import static androidx.room3.compiler.processing.XElementKt.isField;
+import static androidx.room3.compiler.processing.XElementKt.isTypeElement;
 import static dagger.internal.codegen.base.FrameworkTypes.isDisallowedType;
 import static dagger.internal.codegen.base.FrameworkTypes.isFrameworkType;
 import static dagger.internal.codegen.base.FrameworkTypes.isMapValueFrameworkType;
 import static dagger.internal.codegen.base.RequestKinds.extractKeyType;
+import static dagger.internal.codegen.base.RequestKinds.extractKeyTypeName;
 import static dagger.internal.codegen.binding.AssistedInjectionAnnotations.isAssistedFactoryType;
 import static dagger.internal.codegen.binding.AssistedInjectionAnnotations.isAssistedInjectionType;
 import static dagger.internal.codegen.binding.SourceFiles.membersInjectorNameForType;
@@ -29,23 +30,25 @@ import static dagger.internal.codegen.xprocessing.XElements.asField;
 import static dagger.internal.codegen.xprocessing.XElements.asTypeElement;
 import static dagger.internal.codegen.xprocessing.XElements.getSimpleName;
 import static dagger.internal.codegen.xprocessing.XTypes.isDeclared;
+import static dagger.internal.codegen.xprocessing.XTypes.isEffectivelyWildcard;
 import static dagger.internal.codegen.xprocessing.XTypes.isRawParameterizedType;
 import static dagger.internal.codegen.xprocessing.XTypes.isTypeOf;
-import static dagger.internal.codegen.xprocessing.XTypes.isWildcard;
+import static dagger.internal.codegen.xprocessing.XTypes.requireInvariantType;
 
-import androidx.room.compiler.processing.XAnnotation;
-import androidx.room.compiler.processing.XElement;
-import androidx.room.compiler.processing.XFieldElement;
-import androidx.room.compiler.processing.XProcessingEnv;
-import androidx.room.compiler.processing.XType;
-import androidx.room.compiler.processing.XTypeElement;
-import androidx.room.compiler.processing.XVariableElement;
+import androidx.room3.compiler.codegen.XTypeName;
+import androidx.room3.compiler.processing.XAnnotation;
+import androidx.room3.compiler.processing.XElement;
+import androidx.room3.compiler.processing.XFieldElement;
+import androidx.room3.compiler.processing.XProcessingEnv;
+import androidx.room3.compiler.processing.XType;
+import androidx.room3.compiler.processing.XTypeElement;
+import androidx.room3.compiler.processing.XVariableElement;
 import com.google.common.collect.ImmutableSet;
 import dagger.internal.codegen.base.FrameworkTypes;
 import dagger.internal.codegen.base.MapType;
 import dagger.internal.codegen.base.RequestKinds;
+import dagger.internal.codegen.base.ValidationReport;
 import dagger.internal.codegen.binding.InjectionAnnotations;
-import dagger.internal.codegen.kotlin.KotlinMetadataUtil;
 import dagger.internal.codegen.model.RequestKind;
 import dagger.internal.codegen.xprocessing.XTypeNames;
 import dagger.internal.codegen.xprocessing.XTypes;
@@ -57,18 +60,15 @@ final class DependencyRequestValidator {
   private final XProcessingEnv processingEnv;
   private final MembersInjectionValidator membersInjectionValidator;
   private final InjectionAnnotations injectionAnnotations;
-  private final KotlinMetadataUtil metadataUtil;
 
   @Inject
   DependencyRequestValidator(
       XProcessingEnv processingEnv,
       MembersInjectionValidator membersInjectionValidator,
-      InjectionAnnotations injectionAnnotations,
-      KotlinMetadataUtil metadataUtil) {
+      InjectionAnnotations injectionAnnotations) {
     this.processingEnv = processingEnv;
     this.membersInjectionValidator = membersInjectionValidator;
     this.injectionAnnotations = injectionAnnotations;
-    this.metadataUtil = metadataUtil;
   }
 
   /**
@@ -107,8 +107,8 @@ final class DependencyRequestValidator {
       // so no need to get qualifier from kotlin metadata
       if (!fieldElement.isStatic()
           && isTypeElement(fieldElement.getEnclosingElement())
-          && metadataUtil.hasMetadata(fieldElement)
-          && metadataUtil.isMissingSyntheticPropertyForAnnotations(fieldElement)) {
+          && fieldElement.getClosestMemberContainer().isFromKotlin()
+          && fieldElement.getOwner().hasInaccessibleAnnotations()) {
         Optional<XTypeElement> membersInjector =
             Optional.ofNullable(
                 processingEnv.findTypeElement(
@@ -165,6 +165,21 @@ final class DependencyRequestValidator {
         // will just be noise.
         return;
       }
+      // TODO(b/448669378): use extractKeyTypeName when extracting because we need java variance
+      // information here to report the error correctly and extractKeyType can loose variance
+      // information when unwrapping.
+      XTypeName keyTypeName = extractKeyTypeName(requestType);
+      if (XTypeNames.isJavaWildcard(keyTypeName)) {
+        // TODO(ronshapiro): Explore creating this message using RequestKinds.
+        report.addError(
+            "Dagger does not support injecting Provider<T>, Lazy<T>, Producer<T>, "
+                + "or Produced<T> when T is a wildcard type such as "
+                + XTypes.toStableString(XTypes.unwrapType(requestType)),
+            requestElement);
+        // If the requested type is a wildcard type then skip the remaining checks as they will just
+        // be noise.
+        return;
+      }
       XType keyType = extractKeyType(requestType);
       if (qualifiers.isEmpty() && isDeclared(keyType)) {
         XTypeElement typeElement = keyType.getTypeElement();
@@ -185,27 +200,19 @@ final class DependencyRequestValidator {
               requestElement);
         }
       }
-      if (isWildcard(keyType)) {
-        // TODO(ronshapiro): Explore creating this message using RequestKinds.
-        report.addError(
-            "Dagger does not support injecting Provider<T>, Lazy<T>, Producer<T>, "
-                + "or Produced<T> when T is a wildcard type such as "
-                + XTypes.toStableString(keyType),
-            requestElement);
-      }
       if (isTypeOf(keyType, XTypeNames.MEMBERS_INJECTOR)) {
         if (keyType.getTypeArguments().isEmpty()) {
           report.addError("Cannot inject a raw MembersInjector", requestElement);
         } else {
           report.addSubreport(
               membersInjectionValidator.validateMembersInjectionRequest(
-                  requestElement, keyType.getTypeArguments().get(0)));
+                  requestElement, requireInvariantType(keyType.getTypeArguments().get(0))));
         }
       }
       if (MapType.isMap(keyType)) {
         MapType mapType = MapType.from(keyType);
-        if (!mapType.isRawType()) {
-          XType valueType = mapType.valueType();
+        if (!mapType.isRawType() && !isEffectivelyWildcard(mapType.valueType())) {
+          XType valueType = requireInvariantType(mapType.valueType());
           if (isMapValueFrameworkType(valueType) && isRawParameterizedType(valueType)) {
             report.addError(
                 "Dagger does not support injecting maps of raw framework types: "

@@ -23,22 +23,22 @@ import static com.google.common.collect.Collections2.transform;
 import static dagger.internal.codegen.base.ModuleAnnotation.moduleAnnotation;
 import static dagger.internal.codegen.base.Util.reentrantComputeIfAbsent;
 import static dagger.internal.codegen.binding.SourceFiles.classFileName;
-import static dagger.internal.codegen.extension.DaggerCollectors.toOptional;
 import static dagger.internal.codegen.extension.DaggerStreams.toImmutableSet;
 import static dagger.internal.codegen.xprocessing.XElements.asMethod;
 import static dagger.internal.codegen.xprocessing.XElements.getSimpleName;
 import static dagger.internal.codegen.xprocessing.XTypes.isDeclared;
 
-import androidx.room.compiler.codegen.XClassName;
-import androidx.room.compiler.codegen.XTypeName;
-import androidx.room.compiler.processing.XMethodElement;
-import androidx.room.compiler.processing.XProcessingEnv;
-import androidx.room.compiler.processing.XType;
-import androidx.room.compiler.processing.XTypeElement;
+import androidx.room3.compiler.codegen.XClassName;
+import androidx.room3.compiler.codegen.XTypeName;
+import androidx.room3.compiler.processing.XMethodElement;
+import androidx.room3.compiler.processing.XProcessingEnv;
+import androidx.room3.compiler.processing.XType;
+import androidx.room3.compiler.processing.XTypeElement;
 import com.google.auto.value.AutoValue;
 import com.google.auto.value.extension.memoized.Memoized;
 import com.google.common.collect.ImmutableSet;
 import com.google.common.graph.Traverser;
+import com.google.errorprone.annotations.CanIgnoreReturnValue;
 import dagger.Binds;
 import dagger.BindsOptionalOf;
 import dagger.Module;
@@ -52,6 +52,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import javax.inject.Inject;
 import javax.inject.Singleton;
@@ -110,6 +111,8 @@ public abstract class ModuleDescriptor {
     private final OptionalBindingDeclaration.Factory optionalBindingDeclarationFactory;
     private final DaggerSuperficialValidation superficialValidation;
     private final Map<XTypeElement, ModuleDescriptor> cache = new HashMap<>();
+    private final Map<XTypeElement, ImmutableSet<XTypeElement>> includedModulesCache =
+        new HashMap<>();
     private final Set<XTypeElement> implicitlyIncludedModules = new LinkedHashSet<>();
 
     @Inject
@@ -151,9 +154,20 @@ public abstract class ModuleDescriptor {
                 if (moduleMethod.hasAnnotation(XTypeNames.PRODUCES)) {
                   bindings.add(bindingFactory.producesMethodBinding(moduleMethod, moduleElement));
                 }
-                if (moduleMethod.hasAnnotation(XTypeNames.BINDS)) {
-                  delegates.add(
-                      bindingDelegateDeclarationFactory.create(moduleMethod, moduleElement));
+                if (DelegateBinding.hasDelegateAnnotation(moduleMethod)) {
+                  if (moduleMethod.hasAnnotation(XTypeNames.BINDS)
+                      && moduleMethod.getParameters().isEmpty()) {
+                    // Parameterless @Binds methods are treated as explicit InjectionBindings
+                    // to avoid duplicate binding errors and cyclical dependencies that arise
+                    // if they were modeled as DelegateBindings on the same key as the @Inject
+                    // constructor.
+                    bindingFactory
+                        .explicitInjectionBinding(moduleMethod, moduleElement)
+                        .ifPresent(bindings::add);
+                  } else {
+                    delegates.add(
+                        bindingDelegateDeclarationFactory.create(moduleMethod, moduleElement));
+                  }
                 }
                 if (moduleMethod.hasAnnotation(XTypeNames.MULTIBINDS)) {
                   multibindingDeclarations.add(
@@ -166,9 +180,7 @@ public abstract class ModuleDescriptor {
                 }
               });
 
-      moduleElement.getEnclosedTypeElements().stream()
-          .filter(XTypeElement::isCompanionObject)
-          .collect(toOptional())
+      Optional.ofNullable(moduleElement.getCompanionObject())
           .ifPresent(companionModule -> collectCompanionModuleBindings(companionModule, bindings));
 
       return new AutoValue_ModuleDescriptor(
@@ -219,10 +231,13 @@ public abstract class ModuleDescriptor {
     }
 
     private ImmutableSet<XTypeElement> includedModules(ModuleDescriptor moduleDescriptor) {
-      return ImmutableSet.copyOf(
-          collectIncludedModules(new LinkedHashSet<>(), moduleDescriptor.moduleElement()));
+      return reentrantComputeIfAbsent(
+          includedModulesCache,
+          moduleDescriptor.moduleElement(),
+          el -> ImmutableSet.copyOf(collectIncludedModules(new LinkedHashSet<>(), el)));
     }
 
+    @CanIgnoreReturnValue
     private Set<XTypeElement> collectIncludedModules(
         Set<XTypeElement> includedModules, XTypeElement moduleElement) {
       XType superclass = moduleElement.getSuperType();
@@ -274,6 +289,7 @@ public abstract class ModuleDescriptor {
     @Override
     public void clearCache() {
       cache.clear();
+      includedModulesCache.clear();
     }
   }
 }

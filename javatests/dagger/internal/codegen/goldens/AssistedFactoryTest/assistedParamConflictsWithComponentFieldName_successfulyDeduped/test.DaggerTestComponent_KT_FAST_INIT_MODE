@@ -2,7 +2,8 @@ package test;
 
 import dagger.internal.DaggerGenerated;
 import dagger.internal.Provider;
-import dagger.internal.SingleCheck;
+import dagger.internal.SingleCheckSwitchingProvider;
+import dagger.internal.SwitchingProvider;
 import javax.annotation.processing.Generated;
 
 @DaggerGenerated
@@ -36,24 +37,26 @@ final class DaggerTestComponent {
     }
 
     public TestComponent build() {
-      return new TestComponentImpl();
+      return new ComponentImpl();
     }
   }
 
-  private static final class TestComponentImpl implements TestComponent {
-    private final TestComponentImpl testComponentImpl = this;
+  private static final class ComponentImpl implements TestComponent {
+    private final ComponentImpl componentImpl = this;
 
     /**
      * {@code Provider<Bar>}
      */
     Provider<?> barProvider;
 
+    private SwitchingProviderImpl<Object> sharedSwitchingProvider;
+
     /**
      * {@code Provider<FooFactory>}
      */
     Provider<?> fooFactoryProvider;
 
-    TestComponentImpl() {
+    ComponentImpl() {
 
       initialize();
 
@@ -61,8 +64,9 @@ final class DaggerTestComponent {
 
     @SuppressWarnings("unchecked")
     private void initialize() {
-      this.barProvider = new SwitchingProvider<>(testComponentImpl, 1);
-      this.fooFactoryProvider = SingleCheck.provider(new SwitchingProvider<>(testComponentImpl, 0));
+      this.barProvider = new SwitchingProviderImpl<>(componentImpl, 1);
+      this.sharedSwitchingProvider = new SwitchingProviderImpl<>(componentImpl, -1);
+      this.fooFactoryProvider = SingleCheckSwitchingProvider.provider(sharedSwitchingProvider, 0);
     }
 
     @Override
@@ -70,25 +74,30 @@ final class DaggerTestComponent {
       return (FooFactory) ((Object) (fooFactoryProvider.get()));
     }
 
-    private static final class SwitchingProvider<T> implements Provider<T> {
-      private final TestComponentImpl testComponentImpl;
+    private static final class SwitchingProviderImpl<T> implements SwitchingProvider<T>, Provider<T> {
+      private final ComponentImpl componentImpl;
 
       private final int id;
 
-      SwitchingProvider(TestComponentImpl testComponentImpl, int id) {
-        this.testComponentImpl = testComponentImpl;
+      SwitchingProviderImpl(ComponentImpl componentImpl, int id) {
+        this.componentImpl = componentImpl;
         this.id = id;
       }
 
       @Override
-      @SuppressWarnings("unchecked")
       public T get() {
+        return get(id);
+      }
+
+      @Override
+      @SuppressWarnings("unchecked")
+      public T get(int id) {
         switch (id) {
           case 0: // test.FooFactory
           return (T) new FooFactory() {
             @Override
-            public Foo create(String testComponentImpl2) {
-              return (Foo) (Foo_Factory.newInstance(testComponentImpl2, testComponentImpl.barProvider));
+            public Foo create(String testComponentImpl) {
+              return (Foo) (Foo_Factory.newInstance(testComponentImpl, componentImpl.barProvider));
             }
           };
 

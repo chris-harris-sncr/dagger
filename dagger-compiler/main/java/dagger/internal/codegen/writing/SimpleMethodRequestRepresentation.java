@@ -16,28 +16,29 @@
 
 package dagger.internal.codegen.writing;
 
-import static androidx.room.compiler.codegen.compat.XConverters.toJavaPoet;
-import static androidx.room.compiler.processing.XElementKt.isConstructor;
-import static androidx.room.compiler.processing.XElementKt.isMethod;
+import static androidx.room3.compiler.codegen.compat.XConverters.toJavaPoet;
+import static androidx.room3.compiler.processing.XElementKt.isConstructor;
+import static androidx.room3.compiler.processing.XElementKt.isMethod;
 import static com.google.common.base.Preconditions.checkArgument;
 import static dagger.internal.codegen.xprocessing.Accessibility.isElementAccessibleFrom;
 import static dagger.internal.codegen.xprocessing.Accessibility.isRawTypeAccessible;
 import static dagger.internal.codegen.xprocessing.Accessibility.isTypeAccessibleFrom;
+import static dagger.internal.codegen.xprocessing.Accessibility.publicApiType;
 import static dagger.internal.codegen.xprocessing.XCodeBlocks.makeParametersCodeBlock;
 import static dagger.internal.codegen.xprocessing.XCodeBlocks.staticReferenceOf;
 import static dagger.internal.codegen.xprocessing.XElements.asExecutable;
 import static dagger.internal.codegen.xprocessing.XElements.asMethod;
 import static dagger.internal.codegen.xprocessing.XProcessingEnvs.isPreJava8SourceVersion;
 
-import androidx.room.compiler.codegen.XClassName;
-import androidx.room.compiler.codegen.XCodeBlock;
-import androidx.room.compiler.codegen.XTypeName;
-import androidx.room.compiler.processing.XElement;
-import androidx.room.compiler.processing.XExecutableElement;
-import androidx.room.compiler.processing.XExecutableParameterElement;
-import androidx.room.compiler.processing.XProcessingEnv;
-import androidx.room.compiler.processing.XType;
-import androidx.room.compiler.processing.XTypeElement;
+import androidx.room3.compiler.codegen.XClassName;
+import androidx.room3.compiler.codegen.XCodeBlock;
+import androidx.room3.compiler.codegen.XTypeName;
+import androidx.room3.compiler.processing.XElement;
+import androidx.room3.compiler.processing.XExecutableElement;
+import androidx.room3.compiler.processing.XExecutableParameterElement;
+import androidx.room3.compiler.processing.XProcessingEnv;
+import androidx.room3.compiler.processing.XType;
+import androidx.room3.compiler.processing.XTypeElement;
 import com.google.common.collect.ImmutableSet;
 import dagger.assisted.Assisted;
 import dagger.assisted.AssistedFactory;
@@ -52,6 +53,7 @@ import dagger.internal.codegen.model.DependencyRequest;
 import dagger.internal.codegen.writing.ComponentImplementation.ShardImplementation;
 import dagger.internal.codegen.writing.InjectionMethods.ProvisionMethod;
 import dagger.internal.codegen.xprocessing.XExpression;
+import dagger.internal.codegen.xprocessing.XExpressionType;
 import java.util.Optional;
 
 /**
@@ -131,15 +133,15 @@ final class SimpleMethodRequestRepresentation extends RequestRepresentation {
   }
 
   private XExpression invokeProxyMethod(XClassName requestingClass) {
-    return injectMembers(
+    XCodeBlock invocation =
         ProvisionMethod.invoke(
             binding,
             request -> dependencyArgument(request, requestingClass).codeBlock(),
             this::assistedParameterUsage,
             requestingClass,
             moduleInstance(requestingClass),
-            compilerOptions),
-        requestingClass);
+            compilerOptions);
+    return injectMembers(invocation, requestingClass);
   }
 
   private XCodeBlock assistedParameterUsage(XExecutableParameterElement assistedParameter) {
@@ -180,8 +182,8 @@ final class SimpleMethodRequestRepresentation extends RequestRepresentation {
         : Optional.empty();
   }
 
-  private XType simpleMethodReturnType() {
-    return binding.contributedPrimitiveType().orElse(binding.key().type().xprocessing());
+  private XExpressionType simpleMethodReturnType() {
+    return publicApiType(binding.contributedPrimitiveType().orElse(binding.contributedType()));
   }
 
   private boolean requiresProxyMethod(XClassName requestingClass) {

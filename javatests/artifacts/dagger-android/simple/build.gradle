@@ -16,7 +16,8 @@
 
 buildscript {
     ext {
-        agp_version = System.getenv('AGP_VERSION') ?: "8.4.2"
+        agp_version = project.findProperty("agpVersion") ?: System.getenv('AGP_VERSION')
+        java_version = project.findProperty("javaVersion") ?: "11"
     }
     repositories {
         google()
@@ -48,5 +49,13 @@ allprojects {
     }
 }
 
-// Instrumentation tests: Combines test reports for all modules
-apply plugin: 'android-reporting'
+subprojects {
+    plugins.withType(com.android.build.gradle.BasePlugin).configureEach {
+        project.android {
+            compileOptions {
+                sourceCompatibility JavaVersion.toVersion(java_version)
+                targetCompatibility JavaVersion.toVersion(java_version)
+            }
+        }
+    }
+}

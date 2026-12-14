@@ -16,7 +16,11 @@
 #   A JSR-330 compliant dependency injection system for android and java
 
 load("@rules_java//java:defs.bzl", "java_library")
-load("//:build_defs.bzl", "POM_VERSION")
+load(
+    "//:build_defs.bzl",
+    "POM_VERSION",
+    "PROCESSOR_JAVA_VERSION",
+)
 load("//tools/maven:maven.bzl", "gen_maven_artifact")
 
 package(default_visibility = ["//:src"])
@@ -46,12 +50,12 @@ gen_maven_artifact(
         "//dagger-compiler/main/java/dagger/internal/codegen/bindinggraphvalidation",
         "//dagger-compiler/main/java/dagger/internal/codegen/compileroption",
         "//dagger-compiler/main/java/dagger/internal/codegen/componentgenerator",
-        "//dagger-compiler/main/java/dagger/internal/codegen/kotlin",
         "//dagger-compiler/main/java/dagger/internal/codegen/model",
         "//dagger-compiler/main/java/dagger/internal/codegen/processingstep",
         "//dagger-compiler/main/java/dagger/internal/codegen/validation",
         "//dagger-compiler/main/java/dagger/internal/codegen/writing",
         "//dagger-compiler/main/java/dagger/internal/codegen/xprocessing",
+        "//dagger-compiler/main/java/dagger/internal/codegen/xprocessing:nullability",
         "//dagger-compiler/main/java/dagger/internal/codegen/xprocessing:xpoet",
     ],
     artifact_target_maven_deps = [
@@ -64,12 +68,14 @@ gen_maven_artifact(
         "com.google.guava:guava",
         "com.squareup:javapoet",
         "com.squareup:kotlinpoet",
+        "com.squareup:kotlinpoet-ksp",
         "javax.inject:javax.inject",
         "net.ltgt.gradle.incap:incap",
         "org.checkerframework:checker-compat-qual",
         "org.jetbrains.kotlin:kotlin-metadata-jvm",
         "org.jetbrains.kotlin:kotlin-stdlib",
     ],
+    java_language_version = PROCESSOR_JAVA_VERSION,
     javadoc_root_packages = ["dagger.internal.codegen"],
     # The javadocs should only include ComponentProcessor.java, since that is the only class used
     # externally. Specifically, ComponentProcessor.forTesting() is required for testing SPI plugins.
@@ -122,7 +128,10 @@ java_library(
 java_library(
     name = "xprocessing",
     tags = ["maven_coordinates=" + ARTIFACT_COORDINATES],
-    exports = ["//dagger-compiler/main/java/dagger/internal/codegen/xprocessing"],
+    exports = [
+        "//dagger-compiler/main/java/dagger/internal/codegen/xprocessing",
+        "//dagger-compiler/main/java/dagger/internal/codegen/xprocessing:xpoet",
+    ],
 )
 
 java_library(

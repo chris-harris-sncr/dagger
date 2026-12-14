@@ -16,14 +16,10 @@
 
 package dagger.internal.codegen.componentgenerator;
 
-import static com.google.common.base.CaseFormat.LOWER_CAMEL;
-import static com.google.common.base.CaseFormat.UPPER_CAMEL;
-import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.collect.Iterables.getOnlyElement;
 import static dagger.internal.codegen.base.ComponentCreatorKind.BUILDER;
+import static dagger.internal.codegen.binding.SourceFiles.simpleVariableName;
 import static dagger.internal.codegen.writing.ComponentNames.getTopLevelClassName;
-import static dagger.internal.codegen.xprocessing.Accessibility.isElementAccessibleFrom;
-import static dagger.internal.codegen.xprocessing.XElements.getSimpleName;
 import static dagger.internal.codegen.xprocessing.XFunSpecs.constructorBuilder;
 import static dagger.internal.codegen.xprocessing.XTypeElements.getAllUnimplementedMethods;
 import static javax.lang.model.element.Modifier.FINAL;
@@ -31,16 +27,16 @@ import static javax.lang.model.element.Modifier.PRIVATE;
 import static javax.lang.model.element.Modifier.PUBLIC;
 import static javax.lang.model.element.Modifier.STATIC;
 
-import androidx.room.compiler.codegen.XClassName;
-import androidx.room.compiler.codegen.XFunSpec;
-import androidx.room.compiler.codegen.XTypeName;
-import androidx.room.compiler.codegen.XTypeSpec;
-import androidx.room.compiler.processing.XElement;
-import androidx.room.compiler.processing.XFiler;
-import androidx.room.compiler.processing.XMethodElement;
-import androidx.room.compiler.processing.XProcessingEnv;
-import androidx.room.compiler.processing.XType;
-import androidx.room.compiler.processing.XTypeElement;
+import androidx.room3.compiler.codegen.XClassName;
+import androidx.room3.compiler.codegen.XFunSpec;
+import androidx.room3.compiler.codegen.XTypeName;
+import androidx.room3.compiler.codegen.XTypeSpec;
+import androidx.room3.compiler.processing.XElement;
+import androidx.room3.compiler.processing.XFiler;
+import androidx.room3.compiler.processing.XMethodElement;
+import androidx.room3.compiler.processing.XProcessingEnv;
+import androidx.room3.compiler.processing.XType;
+import androidx.room3.compiler.processing.XTypeElement;
 import com.google.common.base.Ascii;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.Sets;
@@ -49,13 +45,13 @@ import dagger.internal.codegen.base.SourceFileGenerator;
 import dagger.internal.codegen.binding.ComponentCreatorDescriptor;
 import dagger.internal.codegen.binding.ComponentDescriptor;
 import dagger.internal.codegen.binding.ComponentRequirement;
-import dagger.internal.codegen.binding.MethodSignature;
 import dagger.internal.codegen.compileroption.CompilerOptions;
+import dagger.internal.codegen.xprocessing.HjarGenerator;
+import dagger.internal.codegen.xprocessing.MethodSignature;
 import dagger.internal.codegen.xprocessing.XFunSpecs;
 import dagger.internal.codegen.xprocessing.XTypeNames;
 import dagger.internal.codegen.xprocessing.XTypeSpecs;
 import java.util.Set;
-import java.util.stream.Stream;
 import javax.inject.Inject;
 
 /**
@@ -69,17 +65,16 @@ import javax.inject.Inject;
  * compilation succeeded.
  *
  * <p>The components emitted by this processing step include all of the API elements exposed by the
- * normal step. Method bodies are omitted as Turbine ignores them entirely.
+ * normal step, with placeholder constructor {@code super(...)} calls and default return values so
+ * the generated code compiles under both Turbine and Javac.
  */
 final class ComponentHjarGenerator extends SourceFileGenerator<ComponentDescriptor> {
-  private final XProcessingEnv processingEnv;
   private final CompilerOptions compilerOptions;
 
   @Inject
   ComponentHjarGenerator(
       XFiler filer, XProcessingEnv processingEnv, CompilerOptions compilerOptions) {
     super(filer, processingEnv);
-    this.processingEnv = processingEnv;
     this.compilerOptions = compilerOptions;
   }
 
@@ -91,15 +86,15 @@ final class ComponentHjarGenerator extends SourceFileGenerator<ComponentDescript
   @Override
   public ImmutableList<XTypeSpec> topLevelTypes(ComponentDescriptor componentDescriptor) {
     XClassName generatedTypeName = getTopLevelClassName(componentDescriptor);
+    XTypeElement componentElement = componentDescriptor.typeElement();
     XTypeSpecs.Builder generatedComponent =
         XTypeSpecs.classBuilder(generatedTypeName)
             .addModifiers(FINAL)
-            .addFunction(privateConstructor());
-    if (componentDescriptor.typeElement().isPublic()) {
+            .addFunction(privateComponentConstructor(componentElement));
+    if (componentElement.isPublic()) {
       generatedComponent.addModifiers(PUBLIC);
     }
 
-    XTypeElement componentElement = componentDescriptor.typeElement();
     if (compilerOptions.generatedClassExtendsComponent()) {
       generatedComponent.superType(componentElement);
     }
@@ -117,7 +112,7 @@ final class ComponentHjarGenerator extends SourceFileGenerator<ComponentDescript
           XTypeSpecs.classBuilder("Builder")
               .addModifiers(STATIC, FINAL)
               .addFunction(privateConstructor());
-      if (componentDescriptor.typeElement().isPublic()) {
+      if (componentElement.isPublic()) {
         builder.addModifiers(PUBLIC);
       }
 
@@ -125,7 +120,7 @@ final class ComponentHjarGenerator extends SourceFileGenerator<ComponentDescript
       builderMethodReturnType = builderClassName;
       creatorKind = BUILDER;
       noArgFactoryMethod = true;
-      componentRequirements(componentDescriptor)
+      componentDescriptor.generatedBuilderRequirements().stream()
           .map(requirement -> builderSetterMethod(requirement.typeElement(), builderClassName))
           .forEach(builder::addFunction);
       builder.addFunction(builderBuildMethod(componentDescriptor));
@@ -136,7 +131,7 @@ final class ComponentHjarGenerator extends SourceFileGenerator<ComponentDescript
 
     if (noArgFactoryMethod
         && !hasBindsInstanceMethods(componentDescriptor)
-        && componentRequirements(componentDescriptor)
+        && componentDescriptor.dependenciesAndConcreteModules().stream()
             .noneMatch(ComponentRequirement::requiresAPassedInstance)) {
       generatedComponent.addFunction(createMethod(componentDescriptor));
     }
@@ -150,11 +145,11 @@ final class ComponentHjarGenerator extends SourceFileGenerator<ComponentDescript
           .filter(
               method ->
                   methodSignatures.add(
-                      MethodSignature.forComponentMethod(method, componentType, processingEnv)))
+                      MethodSignature.ofDeclaredType(method.methodElement(), componentType)))
           .forEach(
               method ->
                   generatedComponent.addFunction(
-                      emptyComponentMethod(componentElement, method.methodElement())));
+                      componentMethodStub(componentElement, method.methodElement())));
 
       if (componentDescriptor.isProduction()) {
         generatedComponent
@@ -166,40 +161,26 @@ final class ComponentHjarGenerator extends SourceFileGenerator<ComponentDescript
     return ImmutableList.of(generatedComponent.build());
   }
 
-  private XFunSpec emptyComponentMethod(XTypeElement typeElement, XMethodElement baseMethod) {
-    return XFunSpecs.overriding(baseMethod, typeElement.getType(), compilerOptions).build();
+  private XFunSpec componentMethodStub(XTypeElement typeElement, XMethodElement baseMethod) {
+    XFunSpecs.Builder builder =
+        XFunSpecs.overriding(baseMethod, typeElement.getType(), compilerOptions);
+    HjarGenerator.getDefaultValueCodeBlock(builder.getReturnType())
+        .ifPresent(value -> builder.addStatement("return %L", value));
+    return builder.build();
+  }
+
+  private XFunSpec privateComponentConstructor(XTypeElement componentElement) {
+    XFunSpecs.Builder constructor = constructorBuilder().addModifiers(PRIVATE);
+    if (compilerOptions.generatedClassExtendsComponent() && componentElement.isClass()) {
+      HjarGenerator.getRequiredSuperConstructorArgs(
+              componentElement.getPackageName(), componentElement)
+          .ifPresent(constructor::callSuperConstructor);
+    }
+    return constructor.build();
   }
 
   private static XFunSpec privateConstructor() {
     return constructorBuilder().addModifiers(PRIVATE).build();
-  }
-
-  /**
-   * Returns the {@link ComponentRequirement}s for a component that does not have a {@link
-   * ComponentDescriptor#creatorDescriptor()}.
-   */
-  private static Stream<ComponentRequirement> componentRequirements(ComponentDescriptor component) {
-    // TODO(b/152802759): See if you can merge logics that normal component processing and hjar
-    // component processing use. So that there would't be a duplicated logic (like the lines below)
-    // everytime we modify the generated code for the component.
-    checkArgument(!component.isSubcomponent());
-    return Stream.concat(
-        component.dependencies().stream(),
-        component.modules().stream()
-            .filter(
-                module ->
-                    !module.moduleElement().isAbstract()
-                        && isElementAccessibleFrom(
-                            module.moduleElement(),
-                            component.typeElement().getClassName().packageName()))
-            .map(module -> ComponentRequirement.forModule(module.moduleElement().getType()))
-            // If the user hasn't defined an explicit creator/builder then we need to prune out the
-            // module requirements that don't require a module instance to match the non-hjar
-            // implementation.
-            .filter(
-                requirement ->
-                    component.creatorDescriptor().isPresent()
-                        || requirement.requiresModuleInstance()));
   }
 
   private boolean hasBindsInstanceMethods(ComponentDescriptor componentDescriptor) {
@@ -217,11 +198,12 @@ final class ComponentHjarGenerator extends SourceFileGenerator<ComponentDescript
 
   private static XFunSpec builderSetterMethod(
       XTypeElement componentRequirement, XClassName builderClass) {
-    String simpleName = UPPER_CAMEL.to(LOWER_CAMEL, getSimpleName(componentRequirement));
+    String simpleName = simpleVariableName(componentRequirement);
     return XFunSpecs.methodBuilder(simpleName)
         .addModifiers(PUBLIC)
         .addParameter(simpleName, componentRequirement.asClassName())
         .returns(builderClass)
+        .addStatement("return null")
         .build();
   }
 
@@ -229,6 +211,7 @@ final class ComponentHjarGenerator extends SourceFileGenerator<ComponentDescript
     return XFunSpecs.methodBuilder("build")
         .addModifiers(PUBLIC)
         .returns(component.typeElement().asClassName())
+        .addStatement("return null")
         .build();
   }
 
@@ -237,6 +220,7 @@ final class ComponentHjarGenerator extends SourceFileGenerator<ComponentDescript
     return XFunSpecs.methodBuilder(Ascii.toLowerCase(creatorKind.typeName()))
         .addModifiers(PUBLIC, STATIC)
         .returns(creatorMethodReturnType)
+        .addStatement("return null")
         .build();
   }
 
@@ -244,6 +228,7 @@ final class ComponentHjarGenerator extends SourceFileGenerator<ComponentDescript
     return XFunSpecs.methodBuilder("create")
         .addModifiers(PUBLIC, STATIC)
         .returns(componentDescriptor.typeElement().asClassName())
+        .addStatement("return null")
         .build();
   }
 

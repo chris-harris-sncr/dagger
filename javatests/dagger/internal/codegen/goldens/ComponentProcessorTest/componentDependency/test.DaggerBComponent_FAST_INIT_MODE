@@ -3,6 +3,7 @@ package test;
 import dagger.internal.DaggerGenerated;
 import dagger.internal.Preconditions;
 import dagger.internal.Provider;
+import dagger.internal.SwitchingProvider;
 import javax.annotation.processing.Generated;
 
 @DaggerGenerated
@@ -40,18 +41,18 @@ final class DaggerBComponent {
 
     public BComponent build() {
       Preconditions.checkBuilderRequirement(aComponent, AComponent.class);
-      return new BComponentImpl(aComponent);
+      return new ComponentImpl(aComponent);
     }
   }
 
-  private static final class BComponentImpl implements BComponent {
+  private static final class ComponentImpl implements BComponent {
     private final AComponent aComponent;
 
-    private final BComponentImpl bComponentImpl = this;
+    private final ComponentImpl componentImpl = this;
 
     Provider<A> aProvider;
 
-    BComponentImpl(AComponent aComponentParam) {
+    ComponentImpl(AComponent aComponentParam) {
       this.aComponent = aComponentParam;
       initialize(aComponentParam);
 
@@ -59,7 +60,7 @@ final class DaggerBComponent {
 
     @SuppressWarnings("unchecked")
     private void initialize(final AComponent aComponentParam) {
-      this.aProvider = new SwitchingProvider<>(bComponentImpl, 0);
+      this.aProvider = new SwitchingProviderImpl<>(componentImpl, 0);
     }
 
     @Override
@@ -67,22 +68,27 @@ final class DaggerBComponent {
       return new B(aProvider);
     }
 
-    private static final class SwitchingProvider<T> implements Provider<T> {
-      private final BComponentImpl bComponentImpl;
+    private static final class SwitchingProviderImpl<T> implements SwitchingProvider<T>, Provider<T> {
+      private final ComponentImpl componentImpl;
 
       private final int id;
 
-      SwitchingProvider(BComponentImpl bComponentImpl, int id) {
-        this.bComponentImpl = bComponentImpl;
+      SwitchingProviderImpl(ComponentImpl componentImpl, int id) {
+        this.componentImpl = componentImpl;
         this.id = id;
       }
 
       @Override
-      @SuppressWarnings("unchecked")
       public T get() {
+        return get(id);
+      }
+
+      @Override
+      @SuppressWarnings("unchecked")
+      public T get(int id) {
         switch (id) {
           case 0: // test.A
-          return (T) Preconditions.checkNotNullFromComponent(bComponentImpl.aComponent.a());
+          return (T) Preconditions.checkNotNullFromComponent(componentImpl.aComponent.a());
 
           default: throw new AssertionError(id);
         }

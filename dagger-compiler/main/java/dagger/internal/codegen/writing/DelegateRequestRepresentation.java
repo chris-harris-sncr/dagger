@@ -25,10 +25,10 @@ import static dagger.internal.codegen.xprocessing.XTypeNames.providerTypeNames;
 import static dagger.internal.codegen.xprocessing.XTypes.isTypeOf;
 import static dagger.internal.codegen.xprocessing.XTypes.rewrapType;
 
-import androidx.room.compiler.codegen.XClassName;
-import androidx.room.compiler.codegen.XCodeBlock;
-import androidx.room.compiler.processing.XProcessingEnv;
-import androidx.room.compiler.processing.XType;
+import androidx.room3.compiler.codegen.XClassName;
+import androidx.room3.compiler.codegen.XCodeBlock;
+import androidx.room3.compiler.processing.XProcessingEnv;
+import androidx.room3.compiler.processing.XType;
 import dagger.assisted.Assisted;
 import dagger.assisted.AssistedFactory;
 import dagger.assisted.AssistedInject;
@@ -36,7 +36,6 @@ import dagger.internal.codegen.binding.Binding;
 import dagger.internal.codegen.binding.BindingGraph;
 import dagger.internal.codegen.binding.BindsTypeChecker;
 import dagger.internal.codegen.binding.DelegateBinding;
-import dagger.internal.codegen.compileroption.CompilerOptions;
 import dagger.internal.codegen.model.RequestKind;
 import dagger.internal.codegen.xprocessing.XExpression;
 import dagger.internal.codegen.xprocessing.XTypeNames;
@@ -46,7 +45,6 @@ final class DelegateRequestRepresentation extends RequestRepresentation {
   private final DelegateBinding binding;
   private final RequestKind requestKind;
   private final ComponentRequestRepresentations componentRequestRepresentations;
-  private final CompilerOptions compilerOptions;
   private final XProcessingEnv processingEnv;
   private final BindsTypeChecker bindsTypeChecker;
 
@@ -56,12 +54,10 @@ final class DelegateRequestRepresentation extends RequestRepresentation {
       @Assisted RequestKind requestKind,
       ComponentRequestRepresentations componentRequestRepresentations,
       BindsTypeChecker bindsTypeChecker,
-      CompilerOptions compilerOptions,
       XProcessingEnv processingEnv) {
     this.binding = checkNotNull(binding);
     this.requestKind = checkNotNull(requestKind);
     this.componentRequestRepresentations = componentRequestRepresentations;
-    this.compilerOptions = compilerOptions;
     this.processingEnv = processingEnv;
     this.bindsTypeChecker = bindsTypeChecker;
   }

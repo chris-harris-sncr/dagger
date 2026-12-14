@@ -16,25 +16,32 @@
 
 package dagger.hilt.processor.internal;
 
-import static androidx.room.compiler.processing.compat.XConverters.getProcessingEnv;
+import static androidx.room3.compiler.processing.XElementKt.isField;
+import static androidx.room3.compiler.processing.XElementKt.isProperty;
+import static androidx.room3.compiler.processing.compat.XConverters.getProcessingEnv;
+import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.base.Preconditions.checkNotNull;
-import static dagger.hilt.processor.internal.kotlin.KotlinMetadataUtils.getMetadataUtil;
+import static com.google.common.base.Preconditions.checkState;
 import static dagger.internal.codegen.extension.DaggerCollectors.toOptional;
 import static dagger.internal.codegen.extension.DaggerStreams.toImmutableList;
+import static dagger.internal.codegen.extension.DaggerStreams.toImmutableSet;
+import static dagger.internal.codegen.xprocessing.XElements.asField;
 import static javax.lang.model.element.Modifier.PUBLIC;
 
-import androidx.room.compiler.processing.JavaPoetExtKt;
-import androidx.room.compiler.processing.XAnnotation;
-import androidx.room.compiler.processing.XAnnotationValue;
-import androidx.room.compiler.processing.XConstructorElement;
-import androidx.room.compiler.processing.XElement;
-import androidx.room.compiler.processing.XExecutableElement;
-import androidx.room.compiler.processing.XFiler.Mode;
-import androidx.room.compiler.processing.XHasModifiers;
-import androidx.room.compiler.processing.XProcessingEnv;
-import androidx.room.compiler.processing.XType;
-import androidx.room.compiler.processing.XTypeElement;
+import androidx.room3.compiler.processing.JavaPoetExtKt;
+import androidx.room3.compiler.processing.XAnnotation;
+import androidx.room3.compiler.processing.XAnnotationValue;
+import androidx.room3.compiler.processing.XConstructorElement;
+import androidx.room3.compiler.processing.XElement;
+import androidx.room3.compiler.processing.XExecutableElement;
+import androidx.room3.compiler.processing.XFiler.Mode;
+import androidx.room3.compiler.processing.XHasModifiers;
+import androidx.room3.compiler.processing.XProcessingEnv;
+import androidx.room3.compiler.processing.XPropertyElement;
+import androidx.room3.compiler.processing.XType;
+import androidx.room3.compiler.processing.XTypeElement;
 import com.google.common.base.CaseFormat;
+import com.google.common.base.Equivalence;
 import com.google.common.base.Joiner;
 import com.google.common.base.Preconditions;
 import com.google.common.collect.ImmutableList;
@@ -51,6 +58,7 @@ import com.squareup.javapoet.TypeSpec;
 import dagger.internal.codegen.xprocessing.XAnnotations;
 import dagger.internal.codegen.xprocessing.XElements;
 import dagger.internal.codegen.xprocessing.XTypes;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import javax.lang.model.element.AnnotationMirror;
@@ -83,6 +91,35 @@ public final class Processors {
       AnnotationSpec aggregatingAnnotation,
       XTypeElement originatingElement,
       Class<?> generatorClass,
+      Mode mode) {
+    generateAggregatingClass(
+        aggregatingPackage,
+        aggregatingAnnotation,
+        originatingElement,
+        ClassName.get(generatorClass),
+        mode);
+  }
+
+  /** Generates the aggregating metadata class for an aggregating annotation. */
+  public static void generateAggregatingClass(
+      String aggregatingPackage,
+      AnnotationSpec aggregatingAnnotation,
+      XTypeElement originatingElement,
+      ClassName generatorClass) {
+    generateAggregatingClass(
+        aggregatingPackage,
+        aggregatingAnnotation,
+        originatingElement,
+        generatorClass,
+        Mode.Isolating);
+  }
+
+  /** Generates the aggregating metadata class for an aggregating annotation. */
+  public static void generateAggregatingClass(
+      String aggregatingPackage,
+      AnnotationSpec aggregatingAnnotation,
+      XTypeElement originatingElement,
+      ClassName generatorClass,
       Mode mode) {
     ClassName name =
         ClassName.get(aggregatingPackage, "_" + getFullEnclosedName(originatingElement));
@@ -121,10 +158,11 @@ public final class Processors {
     ProcessorErrors.checkState(
         values.size() >= 1,
         annotation.getTypeElement(),
-        "@%s, '%s' class is invalid or missing: %s",
-        annotation.getName(),
-        key,
-        XAnnotations.toStableString(annotation));
+        LazyString.of(
+            () ->
+                String.format(
+                    "@%s, '%s' class is invalid or missing: %s",
+                    annotation.getName(), key, XAnnotations.toStableString(annotation))));
 
     return values;
   }
@@ -346,7 +384,7 @@ public final class Processors {
     // Normally, we wouldn't need to handle Kotlin metadata because map keys are typically used
     // only on methods. However, with @BindValueIntoMap, this can be used on fields so we need
     // to check annotations on the property as well, just like with qualifiers.
-    return getMetadataUtil().getAnnotationsAnnotatedWith(element, ClassNames.MAP_KEY);
+    return getAnnotationsAnnotatedWithAnyOf(element, ClassNames.MAP_KEY);
   }
 
   /** Returns true if an element is annotated with {@literal @}Inject. */
@@ -356,8 +394,70 @@ public final class Processors {
 
   /** Returns Qualifier annotated annotations found on an element. */
   public static ImmutableList<XAnnotation> getQualifierAnnotations(XElement element) {
-    return getMetadataUtil().getAnnotationsAnnotatedWithAnyOf(
+    return getAnnotationsAnnotatedWithAnyOf(
         element, ClassNames.QUALIFIER, ClassNames.JAKARTA_QUALIFIER);
+  }
+
+  /**
+   * Returns the annotations on the given {@code element} annotated with any annotation in {@code
+   * annotationNames}.
+   *
+   * <p>Note: If the given {@code element} is a non-static field this method will return annotations
+   * on both the backing field and the associated synthetic property (if one exists).
+   */
+  private static ImmutableList<XAnnotation> getAnnotationsAnnotatedWithAnyOf(
+      XElement element, ClassName... annotationNames) {
+    return getAnnotations(element).stream()
+        .filter(annotation -> annotation.getTypeElement().hasAnyAnnotation(annotationNames))
+        .collect(toImmutableList());
+  }
+
+  /**
+   * Returns the annotations on the given {@code element}.
+   *
+   * <p>Note: If the given {@code element} is a non-static field this method will return annotations
+   * on both the backing field and the associated synthetic property (if one exists).
+   */
+  private static ImmutableList<XAnnotation> getAnnotations(XElement element) {
+    checkArgument(!isProperty(element));
+    ImmutableList<XAnnotation> annotations = ImmutableList.copyOf(element.getAllAnnotations());
+    if (!isField(element)) {
+      return annotations;
+    }
+    XPropertyElement propertyElement = asField(element).getOwner();
+    checkState(
+        !propertyElement.hasInaccessibleAnnotations(),
+        "Method for annotations is missing for %s",
+        propertyElement);
+    ImmutableList<XAnnotation> syntheticAnnotations =
+        ImmutableList.copyOf(propertyElement.getAllAnnotations());
+    if (syntheticAnnotations.isEmpty()) {
+      return annotations;
+    }
+    // Dedupe any annotation that appears on both the field and the property.
+    // Note: we reduce the number of annotations we have to dedupe by only checking equivalence on
+    // annotations that have the same class name as a synthetic annotation. This avoids hitting
+    // TypeNotPresentException on annotation values with error types unless it has the same class
+    // name as a synthetic annotation.
+    ImmutableSet<ClassName> syntheticAnnotationClassNames =
+        syntheticAnnotations.stream().map(XAnnotations::getClassName).collect(toImmutableSet());
+    ImmutableSet<Equivalence.Wrapper<XAnnotation>> annotationEquivalenceWrappers =
+        annotations.stream()
+            .filter(annotation -> syntheticAnnotationClassNames.contains(annotation.getClassName()))
+            .map(XAnnotations.equivalence()::wrap)
+            .collect(toImmutableSet());
+    ImmutableList<XAnnotation> uniqueSyntheticAnnotations =
+        syntheticAnnotations.stream()
+            .map(XAnnotations.equivalence()::wrap)
+            .filter(wrapper -> !annotationEquivalenceWrappers.contains(wrapper))
+            .map(Equivalence.Wrapper::get)
+            .collect(toImmutableList());
+    return uniqueSyntheticAnnotations.isEmpty()
+        ? annotations
+        : ImmutableList.<XAnnotation>builder()
+            .addAll(annotations)
+            .addAll(uniqueSyntheticAnnotations)
+            .build();
   }
 
   /** Returns true if an element is annotated with {@literal @}Scope. */
@@ -382,7 +482,9 @@ public final class Processors {
     return CaseFormat.UPPER_CAMEL.to(CaseFormat.LOWER_CAMEL, upperCamel);
   }
 
-  /** @return copy of the given MethodSpec as {@link MethodSpec.Builder} with method body removed */
+  /**
+   * @return copy of the given MethodSpec as {@link MethodSpec.Builder} with method body removed
+   */
   public static MethodSpec.Builder copyMethodSpecWithoutBody(MethodSpec methodSpec) {
     MethodSpec.Builder builder;
 
@@ -390,8 +492,7 @@ public final class Processors {
       // Constructors cannot have return types
       builder = MethodSpec.constructorBuilder();
     } else {
-      builder = MethodSpec.methodBuilder(methodSpec.name)
-          .returns(methodSpec.returnType);
+      builder = MethodSpec.methodBuilder(methodSpec.name).returns(methodSpec.returnType);
     }
 
     return builder
@@ -428,10 +529,7 @@ public final class Processors {
     return constructors.isEmpty()
         || constructors.stream()
             .filter(constructor -> constructor.getParameters().isEmpty())
-            .anyMatch(
-                constructor ->
-                    !constructor.isPrivate()
-                        );
+            .anyMatch(constructor -> !constructor.isPrivate());
   }
 
   private static boolean isBindingMethod(XExecutableElement method) {
@@ -444,6 +542,11 @@ public final class Processors {
   public static void addGeneratedAnnotation(
       TypeSpec.Builder typeSpecBuilder, XProcessingEnv env, Class<?> generatorClass) {
     addGeneratedAnnotation(typeSpecBuilder, env, generatorClass.getName());
+  }
+
+  public static void addGeneratedAnnotation(
+      TypeSpec.Builder typeSpecBuilder, XProcessingEnv env, ClassName generatorClass) {
+    addGeneratedAnnotation(typeSpecBuilder, env, generatorClass.toString());
   }
 
   public static void addGeneratedAnnotation(
@@ -496,6 +599,24 @@ public final class Processors {
         && !element.isProtected()
         && !element.isInternal()
         && !element.isPublic();
+  }
+
+  public static void checkNotErrorType(XType type) {
+    if (type.isError()) {
+      throw new ErrorTypeException("bad type", type.getTypeElement());
+    }
+  }
+
+  /**
+   * Parses a reflection name (e.g. {@code com.example.Outer$Inner}) into a {@link ClassName}
+   * without using {@code ClassName.bestGuess}.
+   */
+  public static ClassName fromReflectionName(String reflectionName) {
+    int lastDot = reflectionName.lastIndexOf('.');
+    String packageName = lastDot == -1 ? "" : reflectionName.substring(0, lastDot);
+    String[] simpleNames = reflectionName.substring(lastDot + 1).split("\\$", -1);
+    return ClassName.get(
+        packageName, simpleNames[0], Arrays.copyOfRange(simpleNames, 1, simpleNames.length));
   }
 
   private Processors() {}

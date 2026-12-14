@@ -25,9 +25,6 @@ compat_processor_plugin(
     generates_api = 1,
     javac_processor_name = "DisableInstallInCheckProcessor",
     processor_lib_dep = ":processor_lib",
-    visibility = [
-        "//hilt-core/main/java/dagger/hilt/migration:__pkg__",
-    ],
 )
 
 java_library(
@@ -41,6 +38,7 @@ java_library(
         "//dagger-compiler:xprocessing",
         "//hilt-compiler/main/java/dagger/hilt/processor/internal:base_processor",
         "//hilt-compiler/main/java/dagger/hilt/processor/internal:classnames",
+        "//hilt-compiler/main/java/dagger/hilt/processor/internal:lazy_string",
         "//hilt-compiler/main/java/dagger/hilt/processor/internal:processor_errors",
         "//third_party/java/auto:service",
         "//third_party/java/guava/collect",

@@ -37,21 +37,21 @@ final class DaggerRequestsSubtypeAsProvider {
     }
 
     public RequestsSubtypeAsProvider build() {
-      return new RequestsSubtypeAsProviderImpl();
+      return new ComponentImpl();
     }
   }
 
-  private static final class RequestsSubtypeAsProviderImpl implements RequestsSubtypeAsProvider {
-    private final RequestsSubtypeAsProviderImpl requestsSubtypeAsProviderImpl = this;
+  private static final class ComponentImpl implements RequestsSubtypeAsProvider {
+    private final ComponentImpl componentImpl = this;
 
-    RequestsSubtypeAsProviderImpl() {
+    ComponentImpl() {
 
 
     }
 
     @Override
     public Provider<Supertype> supertypeProvider() {
-      return (Provider<Supertype>) ((Object) (Subtype_Factory.create()));
+      return (Provider<Supertype>) ((Object) (((dagger.internal.Provider) (Subtype_Factory.create()))));
     }
   }
 }

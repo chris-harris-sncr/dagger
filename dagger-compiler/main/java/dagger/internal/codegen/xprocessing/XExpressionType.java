@@ -17,13 +17,14 @@
 package dagger.internal.codegen.xprocessing;
 
 import static com.google.common.base.Preconditions.checkState;
+import static dagger.internal.codegen.xprocessing.XTypes.requireInvariantType;
 
-import androidx.room.compiler.codegen.XClassName;
-import androidx.room.compiler.codegen.XTypeName;
-import androidx.room.compiler.processing.XProcessingEnv;
-import androidx.room.compiler.processing.XRawType;
-import androidx.room.compiler.processing.XType;
-import androidx.room.compiler.processing.compat.XConverters;
+import androidx.room3.compiler.codegen.XClassName;
+import androidx.room3.compiler.codegen.XTypeName;
+import androidx.room3.compiler.processing.XProcessingEnv;
+import androidx.room3.compiler.processing.XRawType;
+import androidx.room3.compiler.processing.XType;
+import androidx.room3.compiler.processing.compat.XConverters;
 import com.squareup.javapoet.TypeName;
 import java.util.Optional;
 
@@ -60,7 +61,8 @@ public final class XExpressionType {
 
   public XExpressionType unwrapType() {
     return optionalType.isPresent() && !XTypes.isRawParameterizedType(optionalType.get())
-        ? XExpressionType.create(XProcessingEnvs.unwrapType(optionalType.get()))
+        ? XExpressionType.create(
+            requireInvariantType(XProcessingEnvs.unwrapType(optionalType.get())))
         : XExpressionType.create(processingEnv.requireType(TypeName.OBJECT));
   }
 
@@ -91,6 +93,10 @@ public final class XExpressionType {
     return optionalType.isPresent()
         ? optionalType.get().asTypeName()
         : optionalRawType.get().asTypeName();
+  }
+
+  public boolean isObject() {
+    return asTypeName().copy(/* nullable= */ false).equals(XTypeName.ANY_OBJECT);
   }
 
   public boolean isSameType(XType type) {

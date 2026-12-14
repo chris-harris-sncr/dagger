@@ -4,6 +4,7 @@ import com.google.common.collect.ImmutableSet;
 import dagger.internal.DaggerGenerated;
 import dagger.internal.Preconditions;
 import dagger.internal.Provider;
+import dagger.internal.SwitchingProvider;
 import java.util.Set;
 import javax.annotation.processing.Generated;
 
@@ -48,19 +49,19 @@ final class DaggerTestComponent {
       if (parentModule == null) {
         this.parentModule = new ParentModule();
       }
-      return new TestComponentImpl(parentModule);
+      return new ComponentImpl(parentModule);
     }
   }
 
   private static final class TestSubcomponentImpl implements TestSubcomponent {
-    private final TestComponentImpl testComponentImpl;
+    private final ComponentImpl componentImpl;
 
     private final TestSubcomponentImpl testSubcomponentImpl = this;
 
     Provider<Object> reliesOnMultibindingProvider;
 
-    TestSubcomponentImpl(TestComponentImpl testComponentImpl) {
-      this.testComponentImpl = testComponentImpl;
+    TestSubcomponentImpl(ComponentImpl componentImpl) {
+      this.componentImpl = componentImpl;
 
       initialize();
 
@@ -72,7 +73,7 @@ final class DaggerTestComponent {
 
     @SuppressWarnings("unchecked")
     private void initialize() {
-      this.reliesOnMultibindingProvider = new SwitchingProvider<>(testComponentImpl, testSubcomponentImpl, 0);
+      this.reliesOnMultibindingProvider = new SwitchingProviderImpl<>(componentImpl, testSubcomponentImpl, 0);
     }
 
     @Override
@@ -80,26 +81,31 @@ final class DaggerTestComponent {
       return reliesOnMultibindingProvider;
     }
 
-    private static final class SwitchingProvider<T> implements Provider<T> {
-      private final TestComponentImpl testComponentImpl;
+    private static final class SwitchingProviderImpl<T> implements SwitchingProvider<T>, Provider<T> {
+      private final ComponentImpl componentImpl;
 
       private final TestSubcomponentImpl testSubcomponentImpl;
 
       private final int id;
 
-      SwitchingProvider(TestComponentImpl testComponentImpl,
-          TestSubcomponentImpl testSubcomponentImpl, int id) {
-        this.testComponentImpl = testComponentImpl;
+      SwitchingProviderImpl(ComponentImpl componentImpl, TestSubcomponentImpl testSubcomponentImpl,
+          int id) {
+        this.componentImpl = componentImpl;
         this.testSubcomponentImpl = testSubcomponentImpl;
         this.id = id;
       }
 
       @Override
-      @SuppressWarnings("unchecked")
       public T get() {
+        return get(id);
+      }
+
+      @Override
+      @SuppressWarnings("unchecked")
+      public T get(int id) {
         switch (id) {
           case 0: // java.lang.Object
-          return (T) ParentModule_ReliesOnMultibindingFactory.reliesOnMultibinding(testComponentImpl.parentModule, testSubcomponentImpl.setOfObject());
+          return (T) ParentModule_ReliesOnMultibindingFactory.reliesOnMultibinding(componentImpl.parentModule, testSubcomponentImpl.setOfObject());
 
           default: throw new AssertionError(id);
         }
@@ -107,14 +113,14 @@ final class DaggerTestComponent {
     }
   }
 
-  private static final class TestComponentImpl implements TestComponent {
+  private static final class ComponentImpl implements TestComponent {
     private final ParentModule parentModule;
 
-    private final TestComponentImpl testComponentImpl = this;
+    private final ComponentImpl componentImpl = this;
 
     Provider<Object> reliesOnMultibindingProvider;
 
-    TestComponentImpl(ParentModule parentModuleParam) {
+    ComponentImpl(ParentModule parentModuleParam) {
       this.parentModule = parentModuleParam;
       initialize(parentModuleParam);
 
@@ -126,7 +132,7 @@ final class DaggerTestComponent {
 
     @SuppressWarnings("unchecked")
     private void initialize(final ParentModule parentModuleParam) {
-      this.reliesOnMultibindingProvider = new SwitchingProvider<>(testComponentImpl, 0);
+      this.reliesOnMultibindingProvider = new SwitchingProviderImpl<>(componentImpl, 0);
     }
 
     @Override
@@ -136,25 +142,30 @@ final class DaggerTestComponent {
 
     @Override
     public TestSubcomponent subcomponent() {
-      return new TestSubcomponentImpl(testComponentImpl);
+      return new TestSubcomponentImpl(componentImpl);
     }
 
-    private static final class SwitchingProvider<T> implements Provider<T> {
-      private final TestComponentImpl testComponentImpl;
+    private static final class SwitchingProviderImpl<T> implements SwitchingProvider<T>, Provider<T> {
+      private final ComponentImpl componentImpl;
 
       private final int id;
 
-      SwitchingProvider(TestComponentImpl testComponentImpl, int id) {
-        this.testComponentImpl = testComponentImpl;
+      SwitchingProviderImpl(ComponentImpl componentImpl, int id) {
+        this.componentImpl = componentImpl;
         this.id = id;
       }
 
       @Override
-      @SuppressWarnings("unchecked")
       public T get() {
+        return get(id);
+      }
+
+      @Override
+      @SuppressWarnings("unchecked")
+      public T get(int id) {
         switch (id) {
           case 0: // java.lang.Object
-          return (T) ParentModule_ReliesOnMultibindingFactory.reliesOnMultibinding(testComponentImpl.parentModule, testComponentImpl.setOfObject());
+          return (T) ParentModule_ReliesOnMultibindingFactory.reliesOnMultibinding(componentImpl.parentModule, componentImpl.setOfObject());
 
           default: throw new AssertionError(id);
         }

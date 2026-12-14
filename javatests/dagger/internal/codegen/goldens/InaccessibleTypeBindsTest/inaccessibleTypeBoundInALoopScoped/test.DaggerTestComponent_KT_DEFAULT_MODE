@@ -40,24 +40,21 @@ final class DaggerTestComponent {
     }
 
     public TestComponent build() {
-      return new TestComponentImpl();
+      return new ComponentImpl();
     }
   }
 
-  private static final class TestComponentImpl implements TestComponent {
-    private final TestComponentImpl testComponentImpl = this;
+  private static final class ComponentImpl implements TestComponent {
+    private final ComponentImpl componentImpl = this;
 
-    /**
-     * {@code Provider<Foo>}
-     */
-    Provider<?> bindProvider;
+    Provider<Foo> bindProvider;
 
     /**
      * {@code Provider<other.FooImpl>}
      */
     Provider<?> fooImplProvider;
 
-    TestComponentImpl() {
+    ComponentImpl() {
 
       initialize();
 
@@ -71,7 +68,7 @@ final class DaggerTestComponent {
     private void initialize() {
       this.bindProvider = new DelegateFactory<>();
       this.fooImplProvider = FooImpl_Factory.create(bindProvider);
-      DelegateFactory.setDelegate((Provider<Object>) (bindProvider), (Provider<Object>) (DoubleCheck.provider((Provider) (fooImplProvider))));
+      DelegateFactory.setDelegate(bindProvider, DoubleCheck.provider((Provider) (fooImplProvider)));
     }
 
     @Override

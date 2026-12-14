@@ -3,6 +3,7 @@ package test;
 import dagger.internal.DaggerGenerated;
 import dagger.internal.DelegateFactory;
 import dagger.internal.Provider;
+import dagger.internal.SwitchingProvider;
 import javax.annotation.processing.Generated;
 import other.FooImpl_Factory;
 import other.OtherEntryPoint;
@@ -39,17 +40,17 @@ final class DaggerTestComponent {
     }
 
     public TestComponent build() {
-      return new TestComponentImpl();
+      return new ComponentImpl();
     }
   }
 
-  private static final class TestComponentImpl implements TestComponent {
-    private final TestComponentImpl testComponentImpl = this;
+  private static final class ComponentImpl implements TestComponent {
+    private final ComponentImpl componentImpl = this;
 
     @SuppressWarnings("rawtypes")
     Provider fooImplProvider;
 
-    TestComponentImpl() {
+    ComponentImpl() {
 
       initialize();
 
@@ -62,7 +63,7 @@ final class DaggerTestComponent {
     @SuppressWarnings("unchecked")
     private void initialize() {
       this.fooImplProvider = new DelegateFactory<>();
-      DelegateFactory.setDelegate(fooImplProvider, new SwitchingProvider<>(testComponentImpl, 0));
+      DelegateFactory.setDelegate(fooImplProvider, new SwitchingProviderImpl<>(componentImpl, 0));
     }
 
     @Override
@@ -70,22 +71,27 @@ final class DaggerTestComponent {
       return OtherEntryPoint_Factory.newInstance(fooImpl());
     }
 
-    private static final class SwitchingProvider<T> implements Provider<T> {
-      private final TestComponentImpl testComponentImpl;
+    private static final class SwitchingProviderImpl<T> implements SwitchingProvider<T>, Provider<T> {
+      private final ComponentImpl componentImpl;
 
       private final int id;
 
-      SwitchingProvider(TestComponentImpl testComponentImpl, int id) {
-        this.testComponentImpl = testComponentImpl;
+      SwitchingProviderImpl(ComponentImpl componentImpl, int id) {
+        this.componentImpl = componentImpl;
         this.id = id;
       }
 
       @Override
-      @SuppressWarnings("unchecked")
       public T get() {
+        return get(id);
+      }
+
+      @Override
+      @SuppressWarnings("unchecked")
+      public T get(int id) {
         switch (id) {
           case 0: // other.FooImpl
-          return (T) FooImpl_Factory.newInstance(testComponentImpl.fooImplProvider);
+          return (T) FooImpl_Factory.newInstance(componentImpl.fooImplProvider);
 
           default: throw new AssertionError(id);
         }

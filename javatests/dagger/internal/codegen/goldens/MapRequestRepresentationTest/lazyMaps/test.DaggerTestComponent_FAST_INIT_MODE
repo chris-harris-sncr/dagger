@@ -1,0 +1,152 @@
+package test;
+
+import dagger.Lazy;
+import dagger.internal.DaggerGenerated;
+import dagger.internal.DoubleCheck;
+import dagger.internal.MapBuilder;
+import dagger.internal.Provider;
+import dagger.internal.ProviderOfLazy;
+import dagger.internal.SwitchingProvider;
+import java.util.Map;
+import javax.annotation.processing.Generated;
+
+@DaggerGenerated
+@Generated(
+    value = "dagger.internal.codegen.ComponentProcessor",
+    comments = "https://dagger.dev"
+)
+@SuppressWarnings({
+    "unchecked",
+    "rawtypes",
+    "KotlinInternal",
+    "KotlinInternalInJava",
+    "cast",
+    "deprecation",
+    "nullness:initialization.field.uninitialized"
+})
+final class DaggerTestComponent {
+  private DaggerTestComponent() {
+  }
+
+  public static Builder builder() {
+    return new Builder();
+  }
+
+  public static TestComponent create() {
+    return new Builder().build();
+  }
+
+  static final class Builder {
+    private Builder() {
+    }
+
+    public TestComponent build() {
+      return new ComponentImpl();
+    }
+  }
+
+  private static final class ComponentImpl implements TestComponent {
+    private final ComponentImpl componentImpl = this;
+
+    Provider<Integer> int0Provider;
+
+    Provider<Integer> int1Provider;
+
+    Provider<Integer> int2Provider;
+
+    Provider<Map<String, Lazy<Integer>>> mapOfStringAndLazyOfIntegerProvider;
+
+    Provider mapOfStringAndProviderOfLazyOfIntegerProvider;
+
+    ComponentImpl() {
+
+      initialize();
+
+    }
+
+    Map mapOfStringAndLazyOfIntegerBuilder() {
+      MapBuilder mapBuilder = MapBuilder.<String, Lazy<Integer>>newMapBuilder(3);
+      mapBuilder.put("key0", DoubleCheck.lazy(componentImpl.int0Provider));
+      mapBuilder.put("key1", DoubleCheck.lazy(componentImpl.int1Provider));
+      mapBuilder.put("key2", DoubleCheck.lazy(componentImpl.int2Provider));
+      return mapBuilder.build();
+    }
+
+    Map mapOfStringAndProviderOfLazyOfIntegerBuilder() {
+      MapBuilder mapBuilder = MapBuilder.<String, javax.inject.Provider<Lazy<Integer>>>newMapBuilder(3);
+      mapBuilder.put("key0", ProviderOfLazy.create(componentImpl.int0Provider));
+      mapBuilder.put("key1", ProviderOfLazy.create(componentImpl.int1Provider));
+      mapBuilder.put("key2", ProviderOfLazy.create(componentImpl.int2Provider));
+      return mapBuilder.build();
+    }
+
+    @SuppressWarnings("unchecked")
+    private void initialize() {
+      this.int0Provider = new SwitchingProviderImpl<>(componentImpl, 1);
+      this.int1Provider = new SwitchingProviderImpl<>(componentImpl, 2);
+      this.int2Provider = new SwitchingProviderImpl<>(componentImpl, 3);
+      this.mapOfStringAndLazyOfIntegerProvider = new SwitchingProviderImpl<>(componentImpl, 0);
+      this.mapOfStringAndProviderOfLazyOfIntegerProvider = new SwitchingProviderImpl<>(componentImpl, 4);
+    }
+
+    @Override
+    public Map<String, Lazy<Integer>> mapOfLazy() {
+      return mapOfStringAndLazyOfIntegerProvider.get();
+    }
+
+    @Override
+    public Map<String, javax.inject.Provider<Lazy<Integer>>> mapOfProviderOfLazy() {
+      return (Map<String, javax.inject.Provider<Lazy<Integer>>>) (mapOfStringAndProviderOfLazyOfIntegerProvider.get());
+    }
+
+    @Override
+    public javax.inject.Provider<Map<String, Lazy<Integer>>> providerOfMapOfLazy() {
+      return mapOfStringAndLazyOfIntegerProvider;
+    }
+
+    @Override
+    public javax.inject.Provider<Map<String, javax.inject.Provider<Lazy<Integer>>>> providerOfMapOfProviderOfLazy(
+        ) {
+      return mapOfStringAndProviderOfLazyOfIntegerProvider;
+    }
+
+    private static final class SwitchingProviderImpl<T> implements SwitchingProvider<T>, Provider<T> {
+      private final ComponentImpl componentImpl;
+
+      private final int id;
+
+      SwitchingProviderImpl(ComponentImpl componentImpl, int id) {
+        this.componentImpl = componentImpl;
+        this.id = id;
+      }
+
+      @Override
+      public T get() {
+        return get(id);
+      }
+
+      @Override
+      @SuppressWarnings("unchecked")
+      public T get(int id) {
+        switch (id) {
+          case 0: // java.util.Map<java.lang.String,dagger.Lazy<java.lang.Integer>>
+          return (T) componentImpl.mapOfStringAndLazyOfIntegerBuilder();
+
+          case 1: // java.util.Map<java.lang.String,java.lang.Integer> test.LazyMaps.TestModule#int0
+          return (T) LazyMaps_TestModule_Int0Factory.int0();
+
+          case 2: // java.util.Map<java.lang.String,java.lang.Integer> test.LazyMaps.TestModule#int1
+          return (T) LazyMaps_TestModule_Int1Factory.int1();
+
+          case 3: // java.util.Map<java.lang.String,java.lang.Integer> test.LazyMaps.TestModule#int2
+          return (T) LazyMaps_TestModule_Int2Factory.int2();
+
+          case 4: // java.util.Map<java.lang.String,javax.inject.Provider<dagger.Lazy<java.lang.Integer>>>
+          return (T) componentImpl.mapOfStringAndProviderOfLazyOfIntegerBuilder();
+
+          default: throw new AssertionError(id);
+        }
+      }
+    }
+  }
+}

@@ -21,13 +21,13 @@ import static dagger.internal.codegen.extension.DaggerCollectors.toOptional;
 import static dagger.internal.codegen.extension.DaggerStreams.toImmutableSet;
 import static dagger.internal.codegen.xprocessing.XElements.getSimpleName;
 
-import androidx.room.compiler.processing.JavaPoetExtKt;
-import androidx.room.compiler.processing.XFiler;
-import androidx.room.compiler.processing.XMethodElement;
-import androidx.room.compiler.processing.XProcessingEnv;
-import androidx.room.compiler.processing.XType;
-import androidx.room.compiler.processing.XTypeElement;
-import androidx.room.compiler.processing.XTypeParameterElement;
+import androidx.room3.compiler.processing.JavaPoetExtKt;
+import androidx.room3.compiler.processing.XFiler;
+import androidx.room3.compiler.processing.XMethodElement;
+import androidx.room3.compiler.processing.XProcessingEnv;
+import androidx.room3.compiler.processing.XType;
+import androidx.room3.compiler.processing.XTypeElement;
+import androidx.room3.compiler.processing.XTypeParameterElement;
 import com.google.common.collect.ImmutableSet;
 import com.squareup.javapoet.ClassName;
 import com.squareup.javapoet.JavaFile;
@@ -57,10 +57,16 @@ public final class BroadcastReceiverGenerator {
     generatedClassName = metadata.generatedClassName();
   }
 
-  // @Generated("BroadcastReceiverGenerator")
-  // abstract class Hilt_$CLASS extends $BASE {
-  //   ...
-  // }
+  /**
+   * Generates the Hilt base {@code BroadcastReceiver} class.
+   *
+   * <pre>{@code
+   * @Generated("BroadcastReceiverGenerator")
+   * abstract class Hilt_$CLASS extends $BASE {
+   *   ...
+   * }
+   * }</pre>
+   */
   public void generate() throws IOException {
     TypeSpec.Builder builder =
         TypeSpec.classBuilder(generatedClassName.simpleName())
@@ -108,11 +114,17 @@ public final class BroadcastReceiverGenerator {
     }
   }
 
-  // @Override
-  // public void onReceive(Context context, Intent intent) {
-  //   inject(context);
-  //   super.onReceive();
-  // }
+  /**
+   * Returns the {@code onReceive} override that performs injection.
+   *
+   * <pre>{@code
+   * @Override
+   * public void onReceive(Context context, Intent intent) {
+   *   inject(context);
+   *   super.onReceive();
+   * }
+   * }</pre>
+   */
   private MethodSpec onReceiveMethod() throws IOException {
     MethodSpec.Builder method =
         MethodSpec.methodBuilder("onReceive")

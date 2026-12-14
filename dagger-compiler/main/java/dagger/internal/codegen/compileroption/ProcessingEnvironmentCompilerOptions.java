@@ -31,7 +31,10 @@ import static dagger.internal.codegen.compileroption.ProcessingEnvironmentCompil
 import static dagger.internal.codegen.compileroption.ProcessingEnvironmentCompilerOptions.Feature.GENERATED_CLASS_EXTENDS_COMPONENT;
 import static dagger.internal.codegen.compileroption.ProcessingEnvironmentCompilerOptions.Feature.IGNORE_PROVISION_KEY_WILDCARDS;
 import static dagger.internal.codegen.compileroption.ProcessingEnvironmentCompilerOptions.Feature.INCLUDE_STACKTRACE_WITH_DEFERRED_ERROR_MESSAGES;
+import static dagger.internal.codegen.compileroption.ProcessingEnvironmentCompilerOptions.Feature.MAP_MULTIBINDING_DUPLICATE_DETECTION_FIX;
+import static dagger.internal.codegen.compileroption.ProcessingEnvironmentCompilerOptions.Feature.NULLABLE_TYPE_ANNOTATIONS;
 import static dagger.internal.codegen.compileroption.ProcessingEnvironmentCompilerOptions.Feature.PLUGINS_VISIT_FULL_BINDING_GRAPHS;
+import static dagger.internal.codegen.compileroption.ProcessingEnvironmentCompilerOptions.Feature.STRICT_ASSISTED_INJECT_VALIDATION;
 import static dagger.internal.codegen.compileroption.ProcessingEnvironmentCompilerOptions.Feature.STRICT_MULTIBINDING_VALIDATION;
 import static dagger.internal.codegen.compileroption.ProcessingEnvironmentCompilerOptions.Feature.STRICT_SUPERFICIAL_VALIDATION;
 import static dagger.internal.codegen.compileroption.ProcessingEnvironmentCompilerOptions.Feature.USE_BINDING_GRAPH_FIX;
@@ -44,7 +47,6 @@ import static dagger.internal.codegen.compileroption.ProcessingEnvironmentCompil
 import static dagger.internal.codegen.compileroption.ProcessingEnvironmentCompilerOptions.Validation.DISABLE_INTER_COMPONENT_SCOPE_VALIDATION;
 import static dagger.internal.codegen.compileroption.ProcessingEnvironmentCompilerOptions.Validation.EXPLICIT_BINDING_CONFLICTS_WITH_INJECT;
 import static dagger.internal.codegen.compileroption.ProcessingEnvironmentCompilerOptions.Validation.FULL_BINDING_GRAPH_VALIDATION;
-import static dagger.internal.codegen.compileroption.ProcessingEnvironmentCompilerOptions.Validation.MODULE_HAS_DIFFERENT_SCOPES_VALIDATION;
 import static dagger.internal.codegen.compileroption.ProcessingEnvironmentCompilerOptions.Validation.NULLABLE_VALIDATION;
 import static dagger.internal.codegen.compileroption.ProcessingEnvironmentCompilerOptions.Validation.PRIVATE_MEMBER_VALIDATION;
 import static dagger.internal.codegen.compileroption.ProcessingEnvironmentCompilerOptions.Validation.STATIC_MEMBER_VALIDATION;
@@ -55,9 +57,9 @@ import static dagger.internal.codegen.extension.DaggerStreams.toImmutableSet;
 import static java.util.stream.Collectors.joining;
 import static java.util.stream.Stream.concat;
 
-import androidx.room.compiler.processing.XMessager;
-import androidx.room.compiler.processing.XProcessingEnv;
-import androidx.room.compiler.processing.XTypeElement;
+import androidx.room3.compiler.processing.XMessager;
+import androidx.room3.compiler.processing.XProcessingEnv;
+import androidx.room3.compiler.processing.XTypeElement;
 import com.google.common.base.Ascii;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
@@ -76,8 +78,11 @@ import javax.tools.Diagnostic;
 public final class ProcessingEnvironmentCompilerOptions extends CompilerOptions {
   // EnumOption<T> doesn't support integer inputs so just doing this as a 1-off for now.
   private static final String KEYS_PER_COMPONENT_SHARD = "dagger.keysPerComponentShard";
+  private static final String CASES_PER_SWITCHING_PROVIDER_SWITCH =
+      "dagger.casesPerSwitchingProviderSwitch";
 
   private final XProcessingEnv processingEnv;
+
   private final XMessager messager;
   private final Map<String, String> options;
   private final Map<EnumOption<?>, Object> enumOptions = new HashMap<>();
@@ -165,11 +170,6 @@ public final class ProcessingEnvironmentCompilerOptions extends CompilerOptions 
   }
 
   @Override
-  public Diagnostic.Kind moduleHasDifferentScopesDiagnosticKind() {
-    return diagnosticKind(MODULE_HAS_DIFFERENT_SCOPES_VALIDATION);
-  }
-
-  @Override
   public ValidationType explicitBindingConflictsWithInjectValidationType() {
     return parseOption(EXPLICIT_BINDING_CONFLICTS_WITH_INJECT);
   }
@@ -200,6 +200,11 @@ public final class ProcessingEnvironmentCompilerOptions extends CompilerOptions 
   }
 
   @Override
+  public boolean strictAssistedInjectValidation() {
+    return isEnabled(STRICT_ASSISTED_INJECT_VALIDATION);
+  }
+
+  @Override
   public boolean generatedClassExtendsComponent() {
     return isEnabled(GENERATED_CLASS_EXTENDS_COMPONENT);
   }
@@ -207,6 +212,16 @@ public final class ProcessingEnvironmentCompilerOptions extends CompilerOptions 
   @Override
   public boolean useBindingGraphFix() {
     return isEnabled(USE_BINDING_GRAPH_FIX);
+  }
+
+  @Override
+  public boolean mapMultibindingDuplicateDetectionFix() {
+    return isEnabled(MAP_MULTIBINDING_DUPLICATE_DETECTION_FIX);
+  }
+
+  @Override
+  public boolean nullableTypeAnnotations() {
+    return isEnabled(NULLABLE_TYPE_ANNOTATIONS);
   }
 
   @Override
@@ -218,6 +233,14 @@ public final class ProcessingEnvironmentCompilerOptions extends CompilerOptions 
       return Integer.parseInt(options.get(KEYS_PER_COMPONENT_SHARD));
     }
     return super.keysPerComponentShard(component);
+  }
+
+  @Override
+  public int casesPerSwitchingProviderSwitch() {
+    if (options.containsKey(CASES_PER_SWITCHING_PROVIDER_SWITCH)) {
+      return Integer.parseInt(options.get(CASES_PER_SWITCHING_PROVIDER_SWITCH));
+    }
+    return super.casesPerSwitchingProviderSwitch();
   }
 
   private boolean isEnabled(KeyOnlyOption keyOnlyOption) {
@@ -342,14 +365,19 @@ public final class ProcessingEnvironmentCompilerOptions extends CompilerOptions 
 
     GENERATED_CLASS_EXTENDS_COMPONENT,
 
-    USE_BINDING_GRAPH_FIX,
+    USE_BINDING_GRAPH_FIX(ENABLED),
 
     USE_FRAMEWORK_TYPE_IN_MAP_MULTIBINDING_CONTRIBUTION_KEY,
 
     IGNORE_PROVISION_KEY_WILDCARDS(ENABLED),
 
-    VALIDATE_TRANSITIVE_COMPONENT_DEPENDENCIES(ENABLED)
-    ;
+    VALIDATE_TRANSITIVE_COMPONENT_DEPENDENCIES(ENABLED),
+
+    MAP_MULTIBINDING_DUPLICATE_DETECTION_FIX(ENABLED),
+
+    STRICT_ASSISTED_INJECT_VALIDATION(ENABLED),
+
+    NULLABLE_TYPE_ANNOTATIONS;
 
     final FeatureStatus defaultValue;
 
@@ -396,12 +424,6 @@ public final class ProcessingEnvironmentCompilerOptions extends CompilerOptions 
     },
 
     /**
-     * How to report conflicting scoped bindings when validating partial binding graphs associated
-     * with modules.
-     */
-    MODULE_HAS_DIFFERENT_SCOPES_VALIDATION(ERROR, WARNING),
-
-    /**
      * How to report that an explicit binding in a subcomponent conflicts with an {@code @Inject}
      * constructor used in an ancestor component.
      */
@@ -446,11 +468,12 @@ public final class ProcessingEnvironmentCompilerOptions extends CompilerOptions 
     return ImmutableSet.<String>builder()
         .addAll(
             Stream.<CommandLineOption[]>of(
-                KeyOnlyOption.values(), Feature.values(), Validation.values())
-            .flatMap(Arrays::stream)
-            .flatMap(CommandLineOption::allNames)
-            .collect(toImmutableSet()))
+                    KeyOnlyOption.values(), Feature.values(), Validation.values())
+                .flatMap(Arrays::stream)
+                .flatMap(CommandLineOption::allNames)
+                .collect(toImmutableSet()))
         .add(KEYS_PER_COMPONENT_SHARD)
+        .add(CASES_PER_SWITCHING_PROVIDER_SWITCH)
         .build();
   }
 

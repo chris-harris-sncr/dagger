@@ -20,14 +20,16 @@ import static com.google.common.base.Preconditions.checkNotNull;
 import static com.google.common.base.Preconditions.checkState;
 import static com.google.common.collect.Iterables.getOnlyElement;
 import static dagger.internal.codegen.extension.DaggerStreams.toImmutableList;
+import static dagger.internal.codegen.xprocessing.XElements.isInternal;
+import static dagger.internal.codegen.xprocessing.XElements.isPrivate;
 import static java.util.stream.Collectors.joining;
 import static kotlin.streams.jdk8.StreamsKt.asStream;
 
-import androidx.room.compiler.codegen.XTypeName;
-import androidx.room.compiler.processing.XHasModifiers;
-import androidx.room.compiler.processing.XMethodElement;
-import androidx.room.compiler.processing.XTypeElement;
-import androidx.room.compiler.processing.XTypeParameterElement;
+import androidx.room3.compiler.codegen.XTypeName;
+import androidx.room3.compiler.processing.XHasModifiers;
+import androidx.room3.compiler.processing.XMethodElement;
+import androidx.room3.compiler.processing.XTypeElement;
+import androidx.room3.compiler.processing.XTypeParameterElement;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
 import com.squareup.javapoet.ArrayTypeName;
@@ -50,7 +52,7 @@ public final class XTypeElements {
     /** Returns the visibility of the given {@link XTypeElement}. */
     private static Visibility of(XTypeElement element) {
       checkNotNull(element);
-      if (element.isPrivate()) {
+      if (isPrivate(element)) {
         return Visibility.PRIVATE;
       } else if (element.isPublic()) {
         return Visibility.PUBLIC;
@@ -88,7 +90,7 @@ public final class XTypeElements {
   /** Returns all non-private, non-static methods in {@code type}. */
   public static ImmutableList<XMethodElement> getAllNonPrivateInstanceMethods(XTypeElement type) {
     return getAllMethods(type).stream()
-        .filter(method -> !method.isPrivate() && !method.isStatic())
+        .filter(method -> !isPrivate(method) && !method.isStatic())
         .collect(toImmutableList());
   }
 
@@ -110,7 +112,7 @@ public final class XTypeElements {
     if (method.isPublic() || method.isProtected()) {
       return true;
     }
-    if (method.isPrivate()) {
+    if (isPrivate(method)) {
       return false;
     }
     return method
@@ -127,6 +129,18 @@ public final class XTypeElements {
 
   public static boolean isEffectivelyPrivate(XTypeElement element) {
     return allVisibilities(element).contains(Visibility.PRIVATE);
+  }
+
+  public static boolean isEffectivelyInternal(XTypeElement element) {
+    checkNotNull(element);
+    XTypeElement current = element;
+    while (current != null) {
+      if (isInternal(current)) {
+        return true;
+      }
+      current = current.getEnclosingTypeElement();
+    }
+    return false;
   }
 
   public static boolean isJvmClass(XTypeElement element) {

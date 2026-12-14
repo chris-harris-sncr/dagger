@@ -16,8 +16,8 @@
 
 package dagger.internal.codegen.processingstep;
 
-import androidx.room.compiler.codegen.XClassName;
-import androidx.room.compiler.processing.XExecutableParameterElement;
+import androidx.room3.compiler.codegen.XClassName;
+import androidx.room3.compiler.processing.XExecutableParameterElement;
 import com.google.common.collect.ImmutableSet;
 import dagger.internal.codegen.validation.AssistedValidator;
 import dagger.internal.codegen.xprocessing.XTypeNames;
@@ -39,6 +39,11 @@ final class AssistedProcessingStep extends TypeCheckingProcessingStep<XExecutabl
   @Override
   public ImmutableSet<XClassName> annotationClassNames() {
     return ImmutableSet.of(XTypeNames.ASSISTED);
+  }
+
+  @Override
+  protected boolean requiresPreValidation() {
+    return false;
   }
 
   @Override

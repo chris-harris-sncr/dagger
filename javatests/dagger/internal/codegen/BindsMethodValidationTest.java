@@ -20,7 +20,7 @@ import static dagger.internal.codegen.DaggerModuleMethodSubject.Factory.assertTh
 import static dagger.internal.codegen.DaggerModuleMethodSubject.Factory.assertThatModuleMethod;
 import static java.lang.annotation.RetentionPolicy.RUNTIME;
 
-import androidx.room.compiler.processing.util.Source;
+import androidx.room3.compiler.processing.util.Source;
 import com.google.common.collect.ImmutableList;
 import dagger.Module;
 import dagger.multibindings.IntKey;
@@ -29,7 +29,6 @@ import dagger.producers.ProducerModule;
 import dagger.testing.compile.CompilerTests;
 import java.lang.annotation.Annotation;
 import java.lang.annotation.Retention;
-import java.util.Collection;
 import javax.inject.Qualifier;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -39,7 +38,7 @@ import org.junit.runners.Parameterized.Parameters;
 @RunWith(Parameterized.class)
 public class BindsMethodValidationTest {
   @Parameters
-  public static Collection<Object[]> data() {
+  public static ImmutableList<Object[]> data() {
     return ImmutableList.copyOf(new Object[][] {{Module.class}, {ProducerModule.class}});
   }
 
@@ -69,13 +68,15 @@ public class BindsMethodValidationTest {
             "test.Foo", // Prevents formatting onto a single line
             "package test;",
             "",
-            "interface Foo {}");
+            "public interface Foo {}");
     Source fooImpl =
         CompilerTests.javaSource(
             "test.FooImpl", // Prevents formatting onto a single line
             "package test;",
             "",
-            "class FooImpl implements Foo {",
+            "import javax.inject.Inject;",
+            "",
+            "public class FooImpl implements Foo {",
             "   @Inject FooImpl() {}",
             "}");
     CompilerTests.daggerCompiler(module, foo, fooImpl)
@@ -104,7 +105,9 @@ public class BindsMethodValidationTest {
             "test.Foo", // Prevents formatting onto a single line
             "package test;",
             "",
-            "class Foo {",
+            "import javax.inject.Inject;",
+            "",
+            "public class Foo {",
             "  @Inject Foo() {}",
             "}");
     CompilerTests.daggerCompiler(module, foo)
@@ -173,7 +176,9 @@ public class BindsMethodValidationTest {
 
   @Test
   public void noParameters() {
-    assertThatMethod("@Binds abstract Object noParameters();").hasError("one parameter");
+    assertThatMethod("@Binds abstract Object noParameters();")
+        .hasError(
+            "Parameterless @Binds methods must return a type with exactly one @Inject constructor");
   }
 
   @Test

@@ -25,32 +25,37 @@ import static dagger.internal.codegen.binding.SourceFiles.factoryNameForElement;
 import static dagger.internal.codegen.binding.SourceFiles.membersInjectorNameForType;
 import static dagger.internal.codegen.extension.DaggerStreams.toImmutableList;
 import static dagger.internal.codegen.xprocessing.XElements.closestEnclosingTypeElement;
+import static dagger.internal.codegen.xprocessing.XElements.isPrivate;
 import static dagger.internal.codegen.xprocessing.XMethodElements.hasTypeParameters;
 import static dagger.internal.codegen.xprocessing.XTypeElements.isEffectivelyPrivate;
 import static dagger.internal.codegen.xprocessing.XTypes.isSubtype;
 
-import androidx.room.compiler.codegen.XTypeName;
-import androidx.room.compiler.processing.XAnnotation;
-import androidx.room.compiler.processing.XConstructorElement;
-import androidx.room.compiler.processing.XElement;
-import androidx.room.compiler.processing.XExecutableParameterElement;
-import androidx.room.compiler.processing.XFieldElement;
-import androidx.room.compiler.processing.XMethodElement;
-import androidx.room.compiler.processing.XProcessingEnv;
-import androidx.room.compiler.processing.XType;
-import androidx.room.compiler.processing.XTypeElement;
-import androidx.room.compiler.processing.XVariableElement;
+import androidx.room3.compiler.codegen.XTypeName;
+import androidx.room3.compiler.processing.XAnnotation;
+import androidx.room3.compiler.processing.XConstructorElement;
+import androidx.room3.compiler.processing.XElement;
+import androidx.room3.compiler.processing.XExecutableParameterElement;
+import androidx.room3.compiler.processing.XFieldElement;
+import androidx.room3.compiler.processing.XMethodElement;
+import androidx.room3.compiler.processing.XProcessingEnv;
+import androidx.room3.compiler.processing.XType;
+import androidx.room3.compiler.processing.XTypeElement;
+import androidx.room3.compiler.processing.XVariableElement;
 import com.google.common.collect.ImmutableSet;
 import dagger.internal.codegen.base.ClearableCache;
 import dagger.internal.codegen.base.DaggerSuperficialValidation;
+import dagger.internal.codegen.base.ValidationReport;
+import dagger.internal.codegen.binding.AssistedInjectionAnnotations.AssistedParameter;
 import dagger.internal.codegen.binding.InjectionAnnotations;
 import dagger.internal.codegen.binding.MethodSignatureFormatter;
 import dagger.internal.codegen.compileroption.CompilerOptions;
 import dagger.internal.codegen.model.Scope;
 import dagger.internal.codegen.xprocessing.XTypeNames;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import javax.tools.Diagnostic;
@@ -209,7 +214,7 @@ public final class InjectValidator implements ClearableCache {
             "No @Inject or @AssistedInject annotation found: " + constructorElement);
       }
 
-      if (constructorElement.isPrivate()) {
+      if (isPrivate(constructorElement)) {
         builder.addError(
             "Dagger does not support injection into private constructors", constructorElement);
       }
@@ -244,10 +249,22 @@ public final class InjectValidator implements ClearableCache {
         }
       }
 
+      Set<AssistedParameter> uniqueAssistedParameters = new HashSet<>();
       for (XExecutableParameterElement parameter : constructorElement.getParameters()) {
         superficialValidation.validateTypeOf(parameter);
         if (isAssistedParameter(parameter)) {
           builder.addSubreport(assistedValidator.validate(parameter));
+          AssistedParameter assistedParameter =
+              AssistedParameter.create(parameter, parameter.getType());
+          if (!uniqueAssistedParameters.add(assistedParameter)) {
+            builder.addError(
+                String.format(
+                    "@AssistedInject constructor has duplicate @Assisted type: %s. Consider setting"
+                        + " an identifier on the parameter by using @Assisted(\"identifier\") in"
+                        + " both the factory and @AssistedInject constructor",
+                    assistedParameter),
+                assistedParameter.element());
+          }
         } else {
           // Only validate dependency requests for non-assisted parameters.
           validateDependencyRequest(builder, parameter);
@@ -312,7 +329,7 @@ public final class InjectValidator implements ClearableCache {
         builder.addError("@Inject fields may not be final", fieldElement);
       }
 
-      if (fieldElement.isPrivate()) {
+      if (isPrivate(fieldElement)) {
         builder.addItem(
             "Dagger does not support injection into private fields",
             privateMemberDiagnosticKind,
@@ -345,7 +362,7 @@ public final class InjectValidator implements ClearableCache {
         builder.addError("Methods with @Inject may not be abstract", methodElement);
       }
 
-      if (methodElement.isPrivate()) {
+      if (isPrivate(methodElement)) {
         builder.addItem(
             "Dagger does not support injection into private methods",
             privateMemberDiagnosticKind,

@@ -23,11 +23,11 @@ import static dagger.internal.codegen.extension.DaggerStreams.toImmutableMap;
 import static dagger.internal.codegen.extension.DaggerStreams.toImmutableSet;
 import static javax.tools.Diagnostic.Kind.ERROR;
 
-import androidx.room.compiler.codegen.XClassName;
-import androidx.room.compiler.processing.XElement;
-import androidx.room.compiler.processing.XMessager;
-import androidx.room.compiler.processing.XProcessingEnv;
-import androidx.room.compiler.processing.XProcessingStep;
+import androidx.room3.compiler.codegen.XClassName;
+import androidx.room3.compiler.processing.XElement;
+import androidx.room3.compiler.processing.XMessager;
+import androidx.room3.compiler.processing.XProcessingEnv;
+import androidx.room3.compiler.processing.XProcessingStep;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.ImmutableSetMultimap;
@@ -106,6 +106,8 @@ abstract class TypeCheckingProcessingStep<E extends XElement> implements XProces
               } catch (ValidationException.KnownErrorType e) {
                 deferredElements.add(element);
                 cacheErrorMessage(knownErrorTypeErrorMessage(element, e), e);
+              } catch (ValidationException.JavaKeywordErrorType e) {
+                e.getReport().printMessagesTo(messager);
               } catch (ValidationException.UnknownErrorType e) {
                 deferredElements.add(element);
                 cacheErrorMessage(unknownErrorTypeErrorMessage(element, e), e);

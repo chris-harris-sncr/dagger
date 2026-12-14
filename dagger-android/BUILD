@@ -16,7 +16,11 @@
 #   Public Dagger API for Android
 
 load("@rules_android//rules:rules.bzl", "android_library")
-load("//:build_defs.bzl", "POM_VERSION")
+load(
+    "//:build_defs.bzl",
+    "POM_VERSION",
+    "RUNTIME_JAVA_VERSION",
+)
 load("//tools:dejetify.bzl", "dejetified_library")
 load(
     "//tools/maven:maven.bzl",
@@ -36,7 +40,8 @@ gen_maven_artifact(
         "com.google.dagger:dagger",
         "com.google.dagger:dagger-lint-aar",
     ],
-    javadoc_android_api_level = 34,
+    java_language_version = RUNTIME_JAVA_VERSION,
+    javadoc_android_api_level = 36,
     javadoc_root_packages = [
         "dagger.android",
     ],

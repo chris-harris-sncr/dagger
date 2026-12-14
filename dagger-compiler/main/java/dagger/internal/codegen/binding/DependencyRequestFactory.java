@@ -28,14 +28,15 @@ import static dagger.internal.codegen.model.RequestKind.INSTANCE;
 import static dagger.internal.codegen.model.RequestKind.MEMBERS_INJECTION;
 import static dagger.internal.codegen.model.RequestKind.PROVIDER;
 import static dagger.internal.codegen.xprocessing.XTypes.isTypeOf;
+import static dagger.internal.codegen.xprocessing.XTypes.requireInvariantType;
 import static dagger.internal.codegen.xprocessing.XTypes.unwrapType;
 
-import androidx.room.compiler.processing.XAnnotation;
-import androidx.room.compiler.processing.XElement;
-import androidx.room.compiler.processing.XMethodElement;
-import androidx.room.compiler.processing.XMethodType;
-import androidx.room.compiler.processing.XType;
-import androidx.room.compiler.processing.XVariableElement;
+import androidx.room3.compiler.processing.XAnnotation;
+import androidx.room3.compiler.processing.XElement;
+import androidx.room3.compiler.processing.XMethodElement;
+import androidx.room3.compiler.processing.XMethodType;
+import androidx.room3.compiler.processing.XType;
+import androidx.room3.compiler.processing.XVariableElement;
 import com.google.common.collect.ImmutableSet;
 import dagger.Lazy;
 import dagger.internal.codegen.base.MapType;
@@ -153,9 +154,10 @@ public final class DependencyRequestFactory {
     // Only a component production method can be a request for a ListenableFuture, so we
     // special-case it here.
     if (isTypeOf(type, XTypeNames.LISTENABLE_FUTURE)) {
+      XType keyType = requireInvariantType(unwrapType(type));
       return DependencyRequest.builder()
           .kind(FUTURE)
-          .key(keyFactory.forQualifiedType(qualifier, unwrapType(type)))
+          .key(keyFactory.forQualifiedType(qualifier, keyType))
           .requestElement(DaggerElement.from(productionMethod))
           .build();
     } else {
@@ -209,9 +211,10 @@ public final class DependencyRequestFactory {
   private DependencyRequest newDependencyRequest(
       XElement requestElement, XType type, Optional<XAnnotation> qualifier) {
     RequestKind requestKind = getRequestKind(type);
+    XType keyType = extractKeyType(type);
     return DependencyRequest.builder()
         .kind(requestKind)
-        .key(keyFactory.forQualifiedType(qualifier, extractKeyType(type)))
+        .key(keyFactory.forQualifiedType(qualifier, keyType))
         .requestElement(DaggerElement.from(requestElement))
         .isNullable(allowsNull(requestKind, Nullability.of(requestElement)))
         .build();

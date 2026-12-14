@@ -16,8 +16,10 @@
 
 package dagger.internal.codegen;
 
-import androidx.room.compiler.processing.util.Source;
+import androidx.room3.compiler.processing.util.Source;
+import com.google.common.collect.ImmutableList;
 import dagger.testing.compile.CompilerTests;
+import java.io.File;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
@@ -287,7 +289,21 @@ public class MembersInjectionValidationTest {
             "  @Named(\"TheString\")",
             "  String theString() { return \"\"; }",
             "}");
+    Source kotlinInjectedQualifier =
+        CompilerTests.kotlinSource(
+            "KotlinInjectedQualifier.kt",
+            "package dagger.internal.codegen",
+            "",
+            "import javax.inject.Inject",
+            "import javax.inject.Named",
+            "",
+            "class KotlinInjectedQualifier {",
+            "  @Inject",
+            "  @Named(\"TheString\")",
+            "  lateinit var qualifiedString: String",
+            "}");
     CompilerTests.daggerCompiler(component, module)
+        .withAdditionalClasspath(compileWithoutDagger(kotlinInjectedQualifier))
         .compile(
             subject -> {
               switch (CompilerTests.backend(subject)) {
@@ -319,19 +335,24 @@ public class MembersInjectionValidationTest {
             "interface TestComponent {",
             "  void inject(KotlinObjectWithMemberInjection injected);",
             "}");
+    Source kotlinObjectWithMemberInjection =
+        CompilerTests.kotlinSource(
+            "KotlinObjectWithMemberInjection.kt",
+            "package dagger.internal.codegen",
+            "",
+            "import javax.inject.Inject",
+            "",
+            "object KotlinObjectWithMemberInjection {",
+            "  @Inject",
+            "  lateinit var property: String",
+            "}");
     CompilerTests.daggerCompiler(component, testModule)
+        .withAdditionalClasspath(compileWithoutDagger(kotlinObjectWithMemberInjection))
         .compile(
             subject -> {
-              switch (CompilerTests.backend(subject)) {
-                case KSP:
-                  subject.hasErrorCount(2);
-                  break;
-                case JAVAC:
-                  subject.hasErrorCount(3);
-                  subject.hasErrorContaining(
-                      "Dagger does not support injection into static fields");
-                  break;
-              }
+              subject.hasErrorCount(3);
+              subject.hasErrorContaining(
+                  "Dagger does not support injection into static fields");
               subject.hasErrorContaining("Dagger does not support injection into Kotlin objects");
               subject.hasErrorContaining("KotlinObjectWithMemberInjection cannot be provided");
             });
@@ -351,7 +372,19 @@ public class MembersInjectionValidationTest {
             "interface TestComponent {",
             "  void inject(KotlinObjectWithSetterMemberInjection injected);",
             "}");
+    Source kotlinObjectWithSetterMemberInjection =
+        CompilerTests.kotlinSource(
+            "KotlinObjectWithSetterMemberInjection.kt",
+            "package dagger.internal.codegen",
+            "",
+            "import javax.inject.Inject",
+            "",
+            "object KotlinObjectWithSetterMemberInjection {",
+            "  @set:Inject",
+            "  lateinit var setterProperty: String",
+            "}");
     CompilerTests.daggerCompiler(component, testModule)
+        .withAdditionalClasspath(compileWithoutDagger(kotlinObjectWithSetterMemberInjection))
         .compile(
             subject -> {
               subject.hasErrorCount(2);
@@ -377,19 +410,24 @@ public class MembersInjectionValidationTest {
             "  void inject(KotlinClassWithMemberInjectedCompanion injected);",
             "  void injectCompanion(KotlinClassWithMemberInjectedCompanion.Companion injected);",
             "}");
+    Source kotlinClassWithMemberInjectedCompanion =
+        CompilerTests.kotlinSource(
+            "KotlinClassWithMemberInjectedCompanion.kt",
+            "package dagger.internal.codegen",
+            "",
+            "import javax.inject.Inject",
+            "",
+            "class KotlinClassWithMemberInjectedCompanion {",
+            "  companion object {",
+            "    @Inject",
+            "    lateinit var property: String",
+            "  }",
+            "}");
     CompilerTests.daggerCompiler(component, testModule)
+        .withAdditionalClasspath(compileWithoutDagger(kotlinClassWithMemberInjectedCompanion))
         .compile(
             subject -> {
-              switch (CompilerTests.backend(subject)) {
-                case KSP:
-                  subject.hasErrorCount(4);
-                  subject.hasErrorContaining(
-                      "Dagger does not support injection into Kotlin objects");
-                  break;
-                case JAVAC:
-                  subject.hasErrorCount(2);
-                  break;
-              }
+              subject.hasErrorCount(2);
               subject.hasErrorContaining("Dagger does not support injection into static fields");
               subject.hasErrorContaining(
                   "KotlinClassWithMemberInjectedCompanion cannot be provided");
@@ -410,20 +448,24 @@ public class MembersInjectionValidationTest {
             "interface TestComponent {",
             "  void inject(KotlinClassWithSetterMemberInjectedCompanion.Companion injected);",
             "}");
+    Source kotlinClassWithSetterMemberInjectedCompanion =
+        CompilerTests.kotlinSource(
+            "KotlinClassWithSetterMemberInjectedCompanion.kt",
+            "package dagger.internal.codegen",
+            "",
+            "import javax.inject.Inject",
+            "",
+            "class KotlinClassWithSetterMemberInjectedCompanion {",
+            "  companion object {",
+            "    @set:Inject",
+            "    lateinit var setterProperty: String",
+            "  }",
+            "}");
     CompilerTests.daggerCompiler(component, testModule)
+        .withAdditionalClasspath(compileWithoutDagger(kotlinClassWithSetterMemberInjectedCompanion))
         .compile(
             subject -> {
-              switch (CompilerTests.backend(subject)) {
-                case KSP:
-                  // TODO(b/268257007): The KSP results should match KAPT once this bug is fixed.
-                  subject.hasErrorCount(3);
-                  subject.hasErrorContaining(
-                      "Dagger does not support injection into static methods");
-                  break;
-                case JAVAC:
-                  subject.hasErrorCount(2);
-                  break;
-              }
+              subject.hasErrorCount(2);
               subject.hasErrorContaining("Dagger does not support injection into Kotlin objects");
               subject.hasErrorContaining(
                   "KotlinClassWithSetterMemberInjectedCompanion.Companion cannot be provided");
@@ -446,19 +488,24 @@ public class MembersInjectionValidationTest {
             "  void injectCompanion(KotlinClassWithMemberInjectedNamedCompanion.TheCompanion"
                 + " injected);",
             "}");
+    Source kotlinClassWithMemberInjectedNamedCompanion =
+        CompilerTests.kotlinSource(
+            "KotlinClassWithMemberInjectedNamedCompanion.kt",
+            "package dagger.internal.codegen",
+            "",
+            "import javax.inject.Inject",
+            "",
+            "class KotlinClassWithMemberInjectedNamedCompanion {",
+            "  companion object TheCompanion {",
+            "    @Inject",
+            "    lateinit var property: String",
+            "  }",
+            "}");
     CompilerTests.daggerCompiler(component, testModule)
+        .withAdditionalClasspath(compileWithoutDagger(kotlinClassWithMemberInjectedNamedCompanion))
         .compile(
             subject -> {
-              switch (CompilerTests.backend(subject)) {
-                case KSP:
-                  subject.hasErrorCount(4);
-                  subject.hasErrorContaining(
-                      "Dagger does not support injection into Kotlin objects");
-                  break;
-                case JAVAC:
-                  subject.hasErrorCount(2);
-                  break;
-              }
+              subject.hasErrorCount(2);
               subject.hasErrorContaining("Dagger does not support injection into static fields");
               subject.hasErrorContaining(
                   "KotlinClassWithMemberInjectedNamedCompanion cannot be provided");
@@ -480,20 +527,25 @@ public class MembersInjectionValidationTest {
             "  void inject(",
             "      KotlinClassWithSetterMemberInjectedNamedCompanion.TheCompanion injected);",
             "}");
+    Source kotlinClassWithSetterMemberInjectedNamedCompanion =
+        CompilerTests.kotlinSource(
+            "KotlinClassWithSetterMemberInjectedNamedCompanion.kt",
+            "package dagger.internal.codegen",
+            "",
+            "import javax.inject.Inject",
+            "",
+            "class KotlinClassWithSetterMemberInjectedNamedCompanion {",
+            "  companion object TheCompanion {",
+            "    @set:Inject",
+            "    lateinit var setterProperty: String",
+            "  }",
+            "}");
     CompilerTests.daggerCompiler(component, testModule)
+        .withAdditionalClasspath(
+            compileWithoutDagger(kotlinClassWithSetterMemberInjectedNamedCompanion))
         .compile(
             subject -> {
-              switch (CompilerTests.backend(subject)) {
-                case KSP:
-                  // TODO(b/268257007): The KSP results should match KAPT once this bug is fixed.
-                  subject.hasErrorCount(3);
-                  subject.hasErrorContaining(
-                      "Dagger does not support injection into static methods");
-                  break;
-                case JAVAC:
-                  subject.hasErrorCount(2);
-                  break;
-              }
+              subject.hasErrorCount(2);
               subject.hasErrorContaining("Dagger does not support injection into Kotlin objects");
               subject.hasErrorContaining(
                   "KotlinClassWithSetterMemberInjectedNamedCompanion.TheCompanion "
@@ -514,4 +566,8 @@ public class MembersInjectionValidationTest {
           "  @Provides",
           "  String theString() { return \"\"; }",
           "}");
+
+  private static ImmutableList<File> compileWithoutDagger(Source... sources) {
+    return CompilerTests.libraryCompiler(sources).compile();
+  }
 }

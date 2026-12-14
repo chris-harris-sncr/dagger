@@ -13,30 +13,43 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 
+permissions:
+  contents: read
+
 env:
+  # Build versions
+  USE_AGP_VERSION: &agp_version '9.0.0'
   USE_JAVA_DISTRIBUTION: 'zulu'
-  USE_JAVA_VERSION: '11'
-  # This is required by Gradle 8.0+.
-  USE_JAVA_VERSION_FOR_GRADLE_PLUGIN: '17'
-  # Required by JDK Toolchain Configuration
-  USE_JAVA_VERSION_FOR_GRADLE: '18'
-  # The default Maven 3.9.0 has a regression so we manually install 3.8.7.
-  # https://issues.apache.org/jira/browse/MNG-7679
-  USE_MAVEN_VERSION: '3.8.7'
+  USE_JAVA_VERSION_FOR_BAZEL: '21'
+  USE_JAVA_VERSION_FOR_GRADLE: '21'
+
+  # Min test versions
+  MIN_JAVA_VERSION: &min_java_version '11'
+  MIN_KOTLIN_VERSION: &min_kotlin_version '2.3.0'
+  MIN_KSP_VERSION: &min_ksp_version '2.3.6'
+
+  # Max test versions
+  MAX_JAVA_VERSION: &max_java_version '21'
+  MAX_KOTLIN_VERSION: &max_kotlin_version '2.4.20'
+  MAX_KSP_VERSION: &max_ksp_version '2.3.12'
 
 jobs:
   validate-latest-dagger-version:
     name: 'Validate Dagger version'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/prechecks
   bazel-build:
     name: 'Bazel build'
     needs: validate-latest-dagger-version
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/bazel-build
   bazel-test:
     name: 'Bazel tests'
@@ -45,7 +58,9 @@ jobs:
       group: large-runner-group
       labels: ubuntu-22.04-16core
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/bazel-test
   gradle-build:
     name: 'Gradle build'
@@ -53,58 +68,107 @@ jobs:
       group: large-runner-group
       labels: ubuntu-22.04-16core
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      with:
+        persist-credentials: false
     - uses: ./.github/actions/gradle-build
   artifact-verification-tests:
     name: 'Artifact verification tests'
     needs: bazel-build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/artifact-verification-tests
-  artifact-java-local-tests:
-    name: 'Artifact Java local tests'
+  run-artifact-java-local-tests:
+    name: 'Artifact Java local tests (Java ${{ matrix.java }}, Kotlin ${{ matrix.kotlin }})'
     needs: bazel-build
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Min Versions
+          - java: *min_java_version
+            kotlin: *min_kotlin_version
+            ksp: *min_ksp_version
+          # Max Versions
+          - java: *max_java_version
+            kotlin: *max_kotlin_version
+            ksp: *max_ksp_version
+    env:
+      USE_JAVA_VERSION_FOR_GRADLE: ${{ matrix.java }}
+      USE_KOTLIN_VERSION: ${{ matrix.kotlin }}
+      USE_KSP_VERSION: ${{ matrix.ksp }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/artifact-java-local-tests
+  artifact-java-local-tests:
+    name: 'Artifact Java local tests'
+    needs: run-artifact-java-local-tests
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "All Java local tests passed"
   test-gradle-plugin:
     name: 'Test Hilt Gradle plugin'
     needs: bazel-build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/test-gradle-plugin
-  artifact-android-local-tests:
-    name: 'Artifact Android local tests (AGP ${{ matrix.agp }})'
+  run-artifact-android-local-tests:
+    name: 'Artifact Android local tests (AGP ${{ matrix.agp }}, Java ${{ matrix.java }}, Kotlin ${{ matrix.kotlin }})'
     needs: bazel-build
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         include:
-          - agp: '8.4.2'
-            jdk: '17'
+          # Min Versions
+          - agp: *agp_version
+            java: *min_java_version
+            kotlin: *min_kotlin_version
+            ksp: *min_ksp_version
+          # Max Versions
+          - agp: *agp_version
+            java: *max_java_version
+            kotlin: *max_kotlin_version
+            ksp: *max_ksp_version
+    env:
+      USE_AGP_VERSION: ${{ matrix.agp }}
+      USE_JAVA_VERSION_FOR_GRADLE: ${{ matrix.java }}
+      USE_KOTLIN_VERSION: ${{ matrix.kotlin }}
+      USE_KSP_VERSION: ${{ matrix.ksp }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/artifact-android-local-tests
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          agp: '${{ matrix.agp }}'
-          jdk: '${{ matrix.jdk }}'
+          persist-credentials: false
+      - uses: ./.github/actions/artifact-android-local-tests
+  artifact-android-local-tests:
+    name: 'Artifact Android local tests'
+    needs: run-artifact-android-local-tests
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "All Android local tests passed"
   artifact-android-emulator-legacy-api-tests:
     name: 'Artifact Android emulator tests (API ${{ matrix.api-level }})'
     # We only run this on master push (essentially a postsubmit) since these
     # can take a while to run
     if: github.event_name == 'push' && github.repository == 'google/dagger' && github.ref == 'refs/heads/master'
     needs: bazel-build
-    # It's recommended to run emulator tests on macOS
-    # See https://github.com/marketplace/actions/android-emulator-runner
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     strategy:
-      matrix: # Run on 16 (PreL), 21 (L), and 26 (O).
-        api-level: [16, 21, 26, 30]
+      matrix:
+        api-level: [23, 26, 30]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/artifact-android-emulator-tests
         timeout-minutes: 35
         with:
@@ -125,18 +189,20 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: 'Install Java ${{ env.USE_JAVA_VERSION }}'
-        uses: actions/setup-java@v4
+      - name: 'Install Java ${{ env.USE_JAVA_VERSION_FOR_BAZEL }}'
+        uses: actions/setup-java@c1e323688fd81a25caa38c78aa6df2d33d3e20d9 # v4.8.0
         with:
           distribution: '${{ env.USE_JAVA_DISTRIBUTION }}'
-          java-version: '${{ env.USE_JAVA_VERSION }}'
+          java-version: '${{ env.USE_JAVA_VERSION_FOR_BAZEL }}'
           server-id: sonatype-central-snapshots
           server-username: CI_DEPLOY_USERNAME
           server-password: CI_DEPLOY_PASSWORD
       - name: 'Check out repository'
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - name: 'Cache local Maven repository'
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             ~/.m2/repository
@@ -145,14 +211,14 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-maven-
       - name: 'Cache Bazel files'
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cache/bazel_github # The bazel cache path set in .bazelrc.
           key: ${{ runner.os }}-bazel-build-${{ github.sha }}
           restore-keys: |
             ${{ runner.os }}-bazel-build-
       - name: 'Cache Gradle files'
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             ~/.gradle/caches
@@ -187,7 +253,9 @@ jobs:
     needs: bazel-build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/build-gradle-plugin
         with:
           agp: '+'
@@ -204,5 +272,7 @@ jobs:
     ]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/cleanup-caches

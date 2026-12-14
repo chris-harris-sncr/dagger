@@ -138,7 +138,7 @@ class IncrementalProcessorTest(private val incapMode: String) {
           mavenCentral()
         }
         dependencies {
-          classpath 'com.android.tools.build:gradle:8.4.2'
+          classpath 'com.android.tools.build:gradle:8.13.0'
         }
       }
 
@@ -148,13 +148,13 @@ class IncrementalProcessorTest(private val incapMode: String) {
       }
 
       android {
-        compileSdkVersion 34
-        buildToolsVersion "34.0.0"
+        compileSdkVersion 36
+        buildToolsVersion "36.0.0"
 
         defaultConfig {
           applicationId "hilt.simple"
           minSdkVersion 21
-          targetSdkVersion 34
+          targetSdkVersion 36
           javaCompileOptions {
             annotationProcessorOptions {
                 arguments += ["dagger.hilt.shareTestComponents" : "true"]
@@ -221,7 +221,7 @@ class IncrementalProcessorTest(private val incapMode: String) {
       "build/intermediates/javac/debugUnitTest/compileDebugUnitTestJavaWithJavac/classes"
     fun getRootClassesDir(variant: String) =
       if (incapMode == ISOLATING_MODE) {
-        "build/intermediates/hilt/component_classes/$variant/"
+        "build/intermediates/classes/$variant/hiltJavaCompile${variant.capitalize()}/"
       } else {
         "build/intermediates/javac/$variant/compile${variant.capitalize()}JavaWithJavac/classes"
       }

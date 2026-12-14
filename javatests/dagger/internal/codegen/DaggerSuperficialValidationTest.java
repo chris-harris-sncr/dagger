@@ -19,14 +19,14 @@ package dagger.internal.codegen;
 import static com.google.common.truth.Truth.assertThat;
 import static org.junit.Assert.assertThrows;
 
-import androidx.room.compiler.processing.XConstructorElement;
-import androidx.room.compiler.processing.XElement;
-import androidx.room.compiler.processing.XMethodElement;
-import androidx.room.compiler.processing.XProcessingEnv;
-import androidx.room.compiler.processing.XProcessingStep;
-import androidx.room.compiler.processing.XTypeElement;
-import androidx.room.compiler.processing.XVariableElement;
-import androidx.room.compiler.processing.util.Source;
+import androidx.room3.compiler.processing.XConstructorElement;
+import androidx.room3.compiler.processing.XElement;
+import androidx.room3.compiler.processing.XMethodElement;
+import androidx.room3.compiler.processing.XProcessingEnv;
+import androidx.room3.compiler.processing.XProcessingStep;
+import androidx.room3.compiler.processing.XTypeElement;
+import androidx.room3.compiler.processing.XVariableElement;
+import androidx.room3.compiler.processing.util.Source;
 import com.google.common.base.Joiner;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
@@ -260,7 +260,6 @@ public class DaggerSuperficialValidationTest {
         });
   }
 
-  @org.junit.Ignore // TODO(b/394093156): This is a known issue with JDK17.
   @Test
   public void missingAnnotation() {
     runTest(
@@ -383,8 +382,7 @@ public class DaggerSuperficialValidationTest {
                       "  => element (CLASS): test.TestClass",
                       "  => element (METHOD): extendsTest()",
                       "  => type (DECLARED return type): test.TestClass.Foo<? extends MissingType>",
-                      "  => type (WILDCARD type argument): ? extends MissingType",
-                      "  => type (ERROR extends bound type): MissingType"));
+                      "  => type (ERROR type argument): MissingType"));
         });
   }
 
@@ -654,11 +652,6 @@ public class DaggerSuperficialValidationTest {
             "class Foo : MissingType"),
         (processingEnv, superficialValidation) -> {
           XTypeElement foo = processingEnv.findTypeElement("test.Foo");
-          if (processingEnv.getBackend() == XProcessingEnv.Backend.JAVAC) {
-            // TODO: b/444278301 - Javac's model is missing the error types.
-            superficialValidation.validateTypeHierarchyOf("type", foo, foo.getType());
-            return;
-          }
           ValidationException exception =
               assertThrows(
                   ValidationException.KnownErrorType.class,
@@ -687,11 +680,6 @@ public class DaggerSuperficialValidationTest {
             "interface Foo : MissingType"),
         (processingEnv, superficialValidation) -> {
           XTypeElement foo = processingEnv.findTypeElement("test.Foo");
-          if (processingEnv.getBackend() == XProcessingEnv.Backend.JAVAC) {
-            // TODO: b/444278301 - Javac's model is missing the error types.
-            superficialValidation.validateTypeHierarchyOf("type", foo, foo.getType());
-            return;
-          }
           ValidationException exception =
               assertThrows(
                   ValidationException.KnownErrorType.class,
@@ -724,12 +712,6 @@ public class DaggerSuperficialValidationTest {
             "class Baz : MissingType {}"),
         (processingEnv, superficialValidation) -> {
           XTypeElement foo = processingEnv.findTypeElement("test.Foo");
-          if (isKAPT(processingEnv)) {
-            // https://youtrack.jetbrains.com/issue/KT-34193/Kapt-CorrectErrorTypes-doesnt-work-for-generics
-            // There's no way to work around this bug in KAPT so validation doesn't catch this case.
-            superficialValidation.validateTypeHierarchyOf("type", foo, foo.getType());
-            return;
-          }
           ValidationException exception =
               assertThrows(
                   ValidationException.KnownErrorType.class,
@@ -773,13 +755,6 @@ public class DaggerSuperficialValidationTest {
         (processingEnv, superficialValidation) -> {
           XTypeElement outerElement = processingEnv.findTypeElement("test.Outer");
           XMethodElement getFooMethod = outerElement.getDeclaredMethods().get(0);
-          if (isKAPT(processingEnv)) {
-            // https://youtrack.jetbrains.com/issue/KT-34193/Kapt-CorrectErrorTypes-doesnt-work-for-generics
-            // There's no way to work around this bug in KAPT so validation doesn't catch this case.
-            superficialValidation.validateTypeHierarchyOf(
-                "return type", getFooMethod, getFooMethod.getReturnType());
-            return;
-          }
           ValidationException exception =
               assertThrows(
                   ValidationException.KnownErrorType.class,

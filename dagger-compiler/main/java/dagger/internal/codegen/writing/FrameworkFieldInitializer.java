@@ -16,19 +16,20 @@
 
 package dagger.internal.codegen.writing;
 
-import static androidx.room.compiler.codegen.compat.XConverters.toJavaPoet;
+import static androidx.room3.compiler.codegen.compat.XConverters.toJavaPoet;
 import static com.google.common.base.Preconditions.checkNotNull;
+import static dagger.internal.codegen.binding.SourceFiles.bindingTypeElementTypeVariableNames;
 import static dagger.internal.codegen.binding.SourceFiles.generatedClassNameForBinding;
 import static dagger.internal.codegen.writing.ComponentImplementation.FieldSpecKind.FRAMEWORK_FIELD;
 import static dagger.internal.codegen.xprocessing.XAnnotationSpecs.Suppression.RAWTYPES;
 import static dagger.internal.codegen.xprocessing.XAnnotationSpecs.suppressWarnings;
 import static javax.lang.model.element.Modifier.PRIVATE;
 
-import androidx.room.compiler.codegen.XClassName;
-import androidx.room.compiler.codegen.XCodeBlock;
-import androidx.room.compiler.codegen.XPropertySpec;
-import androidx.room.compiler.codegen.XTypeName;
-import androidx.room.compiler.processing.XType;
+import androidx.room3.compiler.codegen.XClassName;
+import androidx.room3.compiler.codegen.XCodeBlock;
+import androidx.room3.compiler.codegen.XPropertySpec;
+import androidx.room3.compiler.codegen.XTypeName;
+import androidx.room3.compiler.processing.XTypeArgument;
 import dagger.internal.codegen.binding.BindingType;
 import dagger.internal.codegen.binding.ContributionBinding;
 import dagger.internal.codegen.binding.FrameworkField;
@@ -114,8 +115,8 @@ class FrameworkFieldInitializer implements FrameworkInstanceSupplier {
 
         if (fieldInitializationState == InitializationState.DELEGATED) {
           XCodeBlock delegateFactory = XCodeBlock.of("%N", propertySpec);
-          XCodeBlock delegate = fieldInitialization;
-          codeBuilder.add("%T.setDelegate(%L, %L);", delegateType(), delegateFactory, delegate);
+          codeBuilder.add(
+              "%T.setDelegate(%L, %L);", delegateType(), delegateFactory, fieldInitialization);
         } else {
           codeBuilder.add(initCode);
         }
@@ -162,19 +163,6 @@ class FrameworkFieldInitializer implements FrameworkInstanceSupplier {
 
     XTypeName fieldType = frameworkFieldType(contributionBindingField);
 
-    if (binding.kind() == BindingKind.ASSISTED_INJECTION) {
-      // An assisted injection factory doesn't extend Provider, so we reference the generated
-      // factory type directly (i.e. Foo_Factory<T> instead of Provider<Foo<T>>).
-      XTypeName[] typeParameters =
-          binding.key().type().xprocessing().getTypeArguments().stream()
-              .map(XType::asTypeName)
-              .toArray(XTypeName[]::new);
-      fieldType =
-          typeParameters.length == 0
-              ? generatedClassNameForBinding(binding)
-              : generatedClassNameForBinding(binding).parametrizedBy(typeParameters);
-    }
-
     XPropertySpecs.Builder contributionField =
         XPropertySpecs.builder(
             shardImplementation.getUniqueFieldName(
@@ -197,6 +185,19 @@ class FrameworkFieldInitializer implements FrameworkInstanceSupplier {
   }
 
   private XTypeName frameworkFieldType(FrameworkField frameworkField) {
+    if (binding.kind() == BindingKind.ASSISTED_INJECTION) {
+      // An assisted injection factory doesn't extend Provider, so we reference the generated
+      // factory type directly (i.e. Foo_Factory<T> instead of Provider<Foo<T>>).
+      XTypeName[] typeParameters =
+          binding.key().type().xprocessing().getTypeArguments().stream()
+              .map(XTypeArgument::asTypeName)
+              .toArray(XTypeName[]::new);
+      return bindingTypeElementTypeVariableNames(binding).isEmpty()
+              || typeParameters.length == 0
+              || useRawFrameworkFieldType()
+          ? generatedClassNameForBinding(binding)
+          : generatedClassNameForBinding(binding).parametrizedBy(typeParameters);
+    }
     return useRawFrameworkFieldType()
         ? frameworkField.type().getRawTypeName()
         : frameworkField.type();

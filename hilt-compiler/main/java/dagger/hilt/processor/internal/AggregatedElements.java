@@ -19,8 +19,8 @@ package dagger.hilt.processor.internal;
 import static dagger.internal.codegen.extension.DaggerStreams.toImmutableList;
 import static dagger.internal.codegen.extension.DaggerStreams.toImmutableSet;
 
-import androidx.room.compiler.processing.XProcessingEnv;
-import androidx.room.compiler.processing.XTypeElement;
+import androidx.room3.compiler.processing.XProcessingEnv;
+import androidx.room3.compiler.processing.XTypeElement;
 import com.google.common.collect.ImmutableCollection;
 import com.google.common.collect.ImmutableSet;
 import com.squareup.javapoet.ClassName;
@@ -73,9 +73,12 @@ public final class AggregatedElements {
           "Expected element, %s, to be annotated with @%s, but only found: %s.",
           aggregatedElement.getName(),
           aggregatingAnnotation,
-          aggregatedElement.getAllAnnotations().stream()
-              .map(XAnnotations::toStableString)
-              .collect(toImmutableList()));
+          LazyString.of(
+              () ->
+                  aggregatedElement.getAllAnnotations().stream()
+                      .map(XAnnotations::toStableString)
+                      .collect(toImmutableList())
+                      .toString()));
     }
 
     return aggregatedElements;

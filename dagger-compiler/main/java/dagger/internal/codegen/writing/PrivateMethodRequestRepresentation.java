@@ -18,16 +18,13 @@ package dagger.internal.codegen.writing;
 
 import static com.google.common.base.Preconditions.checkNotNull;
 import static dagger.internal.codegen.writing.ComponentImplementation.MethodSpecKind.PRIVATE_METHOD;
-import static dagger.internal.codegen.xprocessing.Accessibility.isRawTypeAccessible;
-import static dagger.internal.codegen.xprocessing.Accessibility.isTypeAccessibleFrom;
+import static dagger.internal.codegen.xprocessing.Accessibility.accessibleExpressionType;
 import static dagger.internal.codegen.xprocessing.XFunSpecs.methodBuilder;
-import static dagger.internal.codegen.xprocessing.XTypes.isDeclared;
 import static javax.lang.model.element.Modifier.PRIVATE;
 
-import androidx.room.compiler.codegen.XCodeBlock;
-import androidx.room.compiler.codegen.XTypeName;
-import androidx.room.compiler.processing.XProcessingEnv;
-import androidx.room.compiler.processing.XType;
+import androidx.room3.compiler.codegen.XCodeBlock;
+import androidx.room3.compiler.processing.XProcessingEnv;
+import androidx.room3.compiler.processing.XType;
 import com.google.common.collect.ImmutableSet;
 import dagger.assisted.Assisted;
 import dagger.assisted.AssistedFactory;
@@ -37,6 +34,7 @@ import dagger.internal.codegen.binding.ContributionBinding;
 import dagger.internal.codegen.compileroption.CompilerOptions;
 import dagger.internal.codegen.model.RequestKind;
 import dagger.internal.codegen.writing.ComponentImplementation.ShardImplementation;
+import dagger.internal.codegen.xprocessing.NullableTypeNames;
 import dagger.internal.codegen.xprocessing.XExpressionType;
 
 /**
@@ -77,18 +75,7 @@ final class PrivateMethodRequestRepresentation extends MethodRequestRepresentati
 
   @Override
   protected XExpressionType returnType() {
-    XType type = request.isRequestKind(RequestKind.INSTANCE)
-                && binding.contributedPrimitiveType().isPresent()
-        ? binding.contributedPrimitiveType().get()
-        : request.requestedType(binding.contributedType(), processingEnv);
-    String requestingPackage = shardImplementation.name().getPackageName();
-    if (isTypeAccessibleFrom(type, requestingPackage)) {
-      return XExpressionType.create(type);
-    } else if (isDeclared(type) && isRawTypeAccessible(type, requestingPackage)) {
-      return XExpressionType.createRawType(type);
-    } else {
-      return XExpressionType.create(processingEnv.requireType(XTypeName.ANY_OBJECT));
-    }
+    return accessibleExpressionType(requestedType(), shardImplementation.name().getPackageName());
   }
 
   private String methodName() {
@@ -105,7 +92,11 @@ final class PrivateMethodRequestRepresentation extends MethodRequestRepresentati
                   !shardImplementation.isShardClassPrivate()
                       ? ImmutableSet.of(PRIVATE)
                       : ImmutableSet.of())
-              .returns(returnType().asTypeName())
+              .returns(
+                  NullableTypeNames.asNullableTypeName(
+                      returnType().asTypeName(),
+                      binding.nullability(),
+                      compilerOptions))
               .addStatement(
                   "return %L",
                   wrappedRequestRepresentation
@@ -114,6 +105,13 @@ final class PrivateMethodRequestRepresentation extends MethodRequestRepresentati
               .build());
     }
     return methodName;
+  }
+
+  private XType requestedType() {
+    return request.isRequestKind(RequestKind.INSTANCE)
+            && binding.contributedPrimitiveType().isPresent()
+        ? binding.contributedPrimitiveType().get()
+        : request.requestedType(binding.contributedType(), processingEnv);
   }
 
   @AssistedFactory

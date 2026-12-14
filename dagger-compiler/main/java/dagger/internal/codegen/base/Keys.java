@@ -19,11 +19,14 @@ package dagger.internal.codegen.base;
 import static dagger.internal.codegen.base.ComponentAnnotation.allComponentAndCreatorAnnotations;
 import static dagger.internal.codegen.xprocessing.XElements.hasAnyAnnotation;
 import static dagger.internal.codegen.xprocessing.XTypes.isDeclared;
+import static dagger.internal.codegen.xprocessing.XTypes.isEffectivelyWildcard;
 import static dagger.internal.codegen.xprocessing.XTypes.isRawParameterizedType;
+import static dagger.internal.codegen.xprocessing.XTypes.requireInvariantType;
 
-import androidx.room.compiler.processing.XAnnotation;
-import androidx.room.compiler.processing.XType;
-import androidx.room.compiler.processing.XTypeElement;
+import androidx.room3.compiler.processing.XAnnotation;
+import androidx.room3.compiler.processing.XType;
+import androidx.room3.compiler.processing.XTypeArgument;
+import androidx.room3.compiler.processing.XTypeElement;
 import dagger.internal.codegen.model.DaggerAnnotation;
 import dagger.internal.codegen.model.Key;
 import java.util.Optional;
@@ -70,8 +73,8 @@ public final class Keys {
     // If the key has type arguments, validate that each type argument is declared.
     // Otherwise the type argument may be a wildcard (or other type), and we can't
     // resolve that to actual types.
-    for (XType arg : type.getTypeArguments()) {
-      if (!isDeclared(arg)) {
+    for (XTypeArgument arg : type.getTypeArguments()) {
+      if (isEffectivelyWildcard(arg) || !isDeclared(requireInvariantType(arg))) {
         return false;
       }
     }

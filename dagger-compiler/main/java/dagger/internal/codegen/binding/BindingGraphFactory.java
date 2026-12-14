@@ -21,7 +21,6 @@ import static com.google.common.base.Preconditions.checkNotNull;
 import static com.google.common.base.Preconditions.checkState;
 import static com.google.common.base.Predicates.not;
 import static dagger.internal.codegen.binding.AssistedInjectionAnnotations.isAssistedFactoryType;
-import static dagger.internal.codegen.binding.LegacyBindingGraphFactory.useLegacyBindingGraphFactory;
 import static dagger.internal.codegen.extension.DaggerCollectors.onlyElement;
 import static dagger.internal.codegen.extension.DaggerGraphs.unreachableNodes;
 import static dagger.internal.codegen.extension.DaggerStreams.toImmutableSet;
@@ -34,7 +33,7 @@ import static dagger.internal.codegen.model.RequestKind.MEMBERS_INJECTION;
 import static dagger.internal.codegen.xprocessing.XTypes.isDeclared;
 import static dagger.internal.codegen.xprocessing.XTypes.isTypeOf;
 
-import androidx.room.compiler.processing.XTypeElement;
+import androidx.room3.compiler.processing.XTypeElement;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Iterables;
@@ -73,7 +72,6 @@ import javax.tools.Diagnostic;
 
 /** A factory for {@link BindingGraph} objects. */
 public final class BindingGraphFactory {
-  private final LegacyBindingGraphFactory legacyBindingGraphFactory;
   private final InjectBindingRegistry injectBindingRegistry;
   private final KeyFactory keyFactory;
   private final BindingFactory bindingFactory;
@@ -83,14 +81,12 @@ public final class BindingGraphFactory {
 
   @Inject
   BindingGraphFactory(
-      LegacyBindingGraphFactory legacyBindingGraphFactory,
       InjectBindingRegistry injectBindingRegistry,
       KeyFactory keyFactory,
       BindingFactory bindingFactory,
       BindingNode.Factory bindingNodeFactory,
       ComponentDeclarations.Factory componentDeclarationsFactory,
       CompilerOptions compilerOptions) {
-    this.legacyBindingGraphFactory = legacyBindingGraphFactory;
     this.injectBindingRegistry = injectBindingRegistry;
     this.keyFactory = keyFactory;
     this.bindingFactory = bindingFactory;
@@ -107,9 +103,7 @@ public final class BindingGraphFactory {
    */
   public BindingGraph create(
       ComponentDescriptor componentDescriptor, boolean createFullBindingGraph) {
-    return useLegacyBindingGraphFactory(compilerOptions, componentDescriptor)
-        ? legacyBindingGraphFactory.create(componentDescriptor, createFullBindingGraph)
-        : createBindingGraph(componentDescriptor, createFullBindingGraph);
+    return createBindingGraph(componentDescriptor, createFullBindingGraph);
   }
 
   private BindingGraph createBindingGraph(
@@ -118,13 +112,16 @@ public final class BindingGraphFactory {
     resolver.resolve(createFullBindingGraph);
 
     MutableNetwork<Node, Edge> network = resolver.network;
+    ImmutableSet<DependencyRequest> prunableEntryPoints = ImmutableSet.of();
     if (!createFullBindingGraph) {
+      prunableEntryPoints = PrunableEntryPoints.prune(network);
       unreachableNodes(network.asGraph(), resolver.componentNode).forEach(network::removeNode);
     }
 
     network = BindingGraphTransformations.withFixedBindingTypes(network);
     return BindingGraph.create(
         ImmutableNetwork.copyOf(network),
+        prunableEntryPoints,
         createFullBindingGraph);
   }
 
@@ -485,7 +482,7 @@ public final class BindingGraphFactory {
       if (!binding.kind().equals(DELEGATE)) {
         return false;
       }
-      if (LegacyBindingGraphFactory.hasStrictMultibindingsExemption(compilerOptions, binding)) {
+      if (StrictMultibindingExemptions.hasStrictMultibindingsExemption(compilerOptions, binding)) {
         return false;
       }
       return declarations.delegates(binding.key()).stream()
@@ -677,7 +674,7 @@ public final class BindingGraphFactory {
 
       boolean requiresResolution(BindingNode binding) {
         // If we're not allowed to float then the binding cannot be re-resolved in this component.
-        if (isNotAllowedToFloat(binding)) {
+        if (!isAllowedToFloat(binding)) {
           return false;
         }
         if (hasLocalBindings(binding)) {
@@ -692,14 +689,16 @@ public final class BindingGraphFactory {
             && (dependsOnLocalBinding(binding) || dependsOnMissingBinding(binding));
       }
 
-      private boolean isNotAllowedToFloat(BindingNode binding) {
+      private boolean isAllowedToFloat(BindingNode binding) {
+        if(binding.kind() == BindingKind.INJECTION
+            || binding.kind() == BindingKind.ASSISTED_INJECTION) {
+          return true;
+        }
         // In general, @Provides/@Binds/@Production bindings are allowed to float to get access to
         // multibinding contributions that are contributed in subcomponents. However, they aren't
         // allowed to float to get access to missing bindings that are installed in subcomponents,
         // so we prevent floating if these bindings depend on a missing binding.
-        return binding.kind() != BindingKind.INJECTION
-            && binding.kind() != BindingKind.ASSISTED_INJECTION
-            && dependsOnMissingBinding(binding);
+        return !dependsOnMissingBinding(binding);
       }
 
       private boolean dependsOnMissingBinding(BindingNode binding) {
